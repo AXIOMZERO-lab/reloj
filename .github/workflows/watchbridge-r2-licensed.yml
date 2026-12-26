@@ -1,0 +1,419 @@
+name: WatchBridge R2 licensed signer experiment
+on:
+  push:
+    branches: [watchbridge-r2]
+    paths: ['.github/workflows/watchbridge-r2-licensed.yml']
+permissions:
+  contents: read
+concurrency:
+  group: watchbridge-r2-licensed
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: AdminZachary/WatchBridge
+          ref: 712a855037cf5014f69d36944b3569dd9b8c47fb
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: oven-sh/setup-bun@v2
+      - run: choco install strawberryperl make --no-progress
+      - name: Apply R1 and R2 checked source patches
+        shell: python
+        run: |
+          import json
+          from pathlib import Path
+          import subprocess
+          
+          expected = "712a855037cf5014f69d36944b3569dd9b8c47fb"
+          actual = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          if actual != expected:
+              raise SystemExit("Unexpected WatchBridge revision")
+          
+          edits = json.loads(r'''[
+            [
+              "vendor/isideload/isideload/src/auth/grandslam.rs",
+              "use plist_macro::pretty_print_dictionary;\n",
+              ""
+            ],
+            [
+              "vendor/isideload/isideload/src/auth/grandslam.rs",
+              ".danger_accept_invalid_certs(debug)\n            .connection_verbose(debug)",
+              ".danger_accept_invalid_certs(false)\n            .connection_verbose(false)"
+            ],
+            [
+              "vendor/isideload/isideload/src/auth/grandslam.rs",
+              "        debug: bool,\n        proxy_url: Option<String>,\n    ) -> Result<reqwest_middleware::ClientWithMiddleware, Report>",
+              "        _debug: bool,\n        proxy_url: Option<String>,\n    ) -> Result<reqwest_middleware::ClientWithMiddleware, Report>"
+            ],
+            [
+              "vendor/isideload/isideload/src/auth/grandslam.rs",
+              "    /// - `debug`: DANGER, If true, accept invalid certificates and enable verbose connection logging",
+              "    /// - `_debug`: Retained for API compatibility; TLS validation remains enabled."
+            ],
+            [
+              "vendor/isideload/isideload/src/auth/grandslam.rs",
+              ".context(\"Failed to fetch URL Bag\")?\n            .text()",
+              ".context(\"Failed to fetch URL Bag\")?\n            .error_for_status()\n            .context(\"GrandSlam URL Bag HTTP error\")?\n            .text()"
+            ],
+            [
+              "vendor/isideload/isideload/src/auth/grandslam.rs",
+              "        if let Some(retries) = retry_limit {\n            if result.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {\n                if retries == 0 {\n                    bail!(\"Received 429 Too Many Requests, no retries left\");\n                }\n                warn!(\n                    \"Received 429 Too Many Requests, retrying request ({} retries left)\",\n                    retries\n                );\n                return Box::pin(self.plist_request(\n                    url,\n                    body,\n                    additional_headers,\n                    Some(retries - 1),\n                ))\n                .await;\n            }\n        }",
+              "        // Never replay a sign-in request after a service/rate-limit rejection.\n        if result.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {\n            bail!(\"GrandSlam HTTP 429: sign-in stopped; wait before trying again\");\n        }\n        if result.status() == reqwest::StatusCode::SERVICE_UNAVAILABLE {\n            bail!(\"GrandSlam HTTP 503: sign-in stopped; check service status and try later\");\n        }"
+            ],
+            [
+              "vendor/isideload/isideload/src/auth/grandslam.rs",
+              ".context(\"Failed to parse grandslam response plist\")\n            .attach_with(|| resp.clone())?;",
+              ".context(\"Failed to parse grandslam response plist\")?;"
+            ],
+            [
+              "vendor/isideload/isideload/src/auth/grandslam.rs",
+              "            .ok_or_else(|| {\n                report!(\"grandslam response missing 'Response'\")\n                    .attach(pretty_print_dictionary(&dict))\n            })?;",
+              "            .ok_or_else(|| report!(\"grandslam response missing 'Response'\"))?;"
+            ],
+            [
+              "vendor/isideload/isideload/src/auth/grandslam.rs",
+              "        if result.get_signed_integer(\"ec\").unwrap_or(0) != 0 {\n            bail!(SideloadError::AuthWithMessage(\n                result.get_signed_integer(\"ec\").unwrap_or(-1),\n                result.get_str(\"em\").unwrap_or(\"Unknown error\").to_string(),\n            ))\n        }",
+              "        let code = result.get_signed_integer(\"ec\").unwrap_or(0);\n        if code != 0 {\n            warn!(code, \"GrandSlam returned an authentication error\");\n            let message = if code == -29004 {\n                \"Apple reported an environment mismatch; sign-in stopped. Verify the account through Apple's official site.\"\n            } else {\n                result.get_str(\"em\").unwrap_or(\"Unknown error\")\n            };\n            bail!(SideloadError::AuthWithMessage(code, message.to_string()))\n        }"
+            ],
+            [
+              "vendor/isideload/isideload/src/anisette/remote_v3/mod.rs",
+              "use serde::Deserialize;",
+              "use serde::{Deserialize, Serialize};\nuse tokio::sync::OnceCell;"
+            ],
+            [
+              "vendor/isideload/isideload/src/anisette/remote_v3/mod.rs",
+              "pub const ANISETTE_STATE_KEY: &str = \"anisette_state\";",
+              "// Separate R2 from legacy state. The existing reset command uses this constant.\npub const ANISETTE_STATE_KEY: &str = \"anisette_state_r2\";"
+            ],
+            [
+              "vendor/isideload/isideload/src/anisette/remote_v3/mod.rs",
+              "pub struct RemoteV3AnisetteProvider {",
+              "// One active server per storage backend; do not accumulate previous states.\n#[derive(Serialize, Deserialize)]\nstruct BoundState {\n    endpoint: String,\n    client_info: String,\n    user_agent: String,\n    state: AnisetteState,\n}\n\nfn load_bound_state(\n    storage: &dyn SideloadingStorage,\n    endpoint: &str,\n    identity: &AnisetteClientInfo,\n) -> Result<Option<AnisetteState>, Report> {\n    let Some(bytes) = storage.retrieve_data(ANISETTE_STATE_KEY)? else {\n        return Ok(None);\n    };\n    let stored: BoundState = plist::from_bytes(&bytes)\n        .context(\"Invalid R2 anisette state; use Reset Anisette State\")?;\n    if stored.endpoint != endpoint {\n        return Ok(None);\n    }\n    if stored.client_info != identity.client_info || stored.user_agent != identity.user_agent {\n        bail!(\"Anisette server metadata changed; verify the selected service before resetting its state\");\n    }\n    Ok(Some(stored.state))\n}\n\npub struct RemoteV3AnisetteProvider {"
+            ],
+            [
+              "vendor/isideload/isideload/src/anisette/remote_v3/mod.rs",
+              "    client_info_override: Option<AnisetteClientInfo>,",
+              "    client_info_override: Option<AnisetteClientInfo>,\n    client_info_cache: OnceCell<AnisetteClientInfo>,"
+            ],
+            [
+              "vendor/isideload/isideload/src/anisette/remote_v3/mod.rs",
+              "            client_info_override: None,",
+              "            client_info_override: None,\n            client_info_cache: OnceCell::new(),"
+            ],
+            [
+              "vendor/isideload/isideload/src/anisette/remote_v3/mod.rs",
+              "        self.url = url.to_string();\n        self\n    }\n\n    pub fn set_storage",
+              "        if self.url != url {\n            self.state = None;\n            self.client_info_cache = OnceCell::new();\n        }\n        self.url = url.to_string();\n        self\n    }\n\n    pub fn set_storage"
+            ],
+            [
+              "vendor/isideload/isideload/src/anisette/remote_v3/mod.rs",
+              "        self.storage = storage;\n        self\n    }",
+              "        self.storage = storage;\n        self.state = None;\n        self\n    }"
+            ],
+            [
+              "vendor/isideload/isideload/src/anisette/remote_v3/mod.rs",
+              "            .post(endpoint_url(&self.url, Endpoint::Headers)?)\n            .header",
+              "            .post(endpoint_url(&self.url, Endpoint::Headers)?)\n            .timeout(std::time::Duration::from_secs(20))\n            .header"
+            ],
+            [
+              "vendor/isideload/isideload/src/anisette/remote_v3/mod.rs",
+              "            .send()\n            .await?\n            .error_for_status()?\n            .json::<AnisetteHeaders>()\n            .await?;",
+              "            .send()\n            .await\n            .context(\"Anisette headers transport error\")?\n            .error_for_status()\n            .context(\"Anisette headers HTTP error\")?\n            .json::<AnisetteHeaders>()\n            .await\n            .context(\"Anisette headers response was not valid expected JSON\")?;"
+            ],
+            [
+              "vendor/isideload/isideload/src/anisette/remote_v3/mod.rs",
+              "        // Read public identity metadata from the already selected server.\n        // This GET sends no account, provisioning or device data and does not\n        // change the selected server or the existing provisioning data flow.\n        let info = self\n            .client\n            .get(endpoint_url(&self.url, Endpoint::ClientInfo)?)\n            .timeout(std::time::Duration::from_secs(15))\n            .send()\n            .await\n            .context(\"Failed to get anisette client info\")?\n            .error_for_status()\n            .context(\"Failed to get anisette client info\")?\n            .json::<AnisetteClientInfo>()\n            .await\n            .context(\"Failed to decode anisette client info\")?;\n        if info.client_info.trim().is_empty() || info.user_agent.trim().is_empty() {\n            bail!(\"Anisette server returned empty client info or user agent\");\n        }\n        HeaderValue::from_str(&info.client_info).context(\"Invalid anisette client info header\")?;\n        HeaderValue::from_str(&info.user_agent).context(\"Invalid anisette user agent header\")?;\n        Ok(info)",
+              "        // Keep the advertised metadata consistent for this provider/session.\n        let info = self.client_info_cache.get_or_try_init(|| async {\n            // Read public identity metadata from the already selected server.\n            // This GET sends no account, provisioning or device data and does not\n            // change the selected server or the existing provisioning data flow.\n            let info = self\n                .client\n                .get(endpoint_url(&self.url, Endpoint::ClientInfo)?)\n                .timeout(std::time::Duration::from_secs(15))\n                .send()\n                .await\n                .context(\"Failed to get anisette client info\")?\n                .error_for_status()\n                .context(\"Failed to get anisette client info\")?\n                .json::<AnisetteClientInfo>()\n                .await\n                .context(\"Failed to decode anisette client info\")?;\n            if info.client_info.trim().is_empty() || info.user_agent.trim().is_empty() {\n                bail!(\"Anisette server returned empty client info or user agent\");\n            }\n            HeaderValue::from_str(&info.client_info).context(\"Invalid anisette client info header\")?;\n            HeaderValue::from_str(&info.user_agent).context(\"Invalid anisette user agent header\")?;\n            Ok::<AnisetteClientInfo, Report>(info)\n        }).await?;\n        Ok(info.clone())"
+            ],
+            [
+              "vendor/isideload/isideload/src/anisette/remote_v3/mod.rs",
+              "        if self.state.is_none() {\n            if let Ok(Some(state)) = &self.storage.retrieve_data(ANISETTE_STATE_KEY) {\n                if let Ok(state) = plist::from_bytes(state) {\n                    info!(\"Loaded existing anisette state\");\n                    self.state = Some(state);\n                } else {\n                    warn!(\"Failed to parse existing anisette state, starting fresh\");\n                    self.state = Some(AnisetteState::new());\n                }\n            } else {\n                info!(\"No existing anisette state found\");\n                self.state = Some(AnisetteState::new());\n            }\n        }\n\n        let state = self.state.as_mut().ok_or_report()?;\n        if !state.is_provisioned() {\n            info!(\"Provisioning required...\");\n            Self::provision(state, gs, &self.url, self.websocket_proxy.as_deref())\n                .await\n                .context(\"Failed to provision\")?;\n            if !state.is_provisioned() {\n                bail!(\"Anisette provisioning ended without a usable state\");\n            }\n        }\n        let buf = Vec::new();\n        let mut writer = std::io::BufWriter::new(buf);\n        plist::to_writer_xml(&mut writer, &state)?;\n        self.storage\n            .store_data(ANISETTE_STATE_KEY, &writer.into_inner()?)?;\n",
+              "        let endpoint = endpoint_url(&self.url, Endpoint::Headers)?.to_string();\n        let identity = self.get_client_info().await?;\n        if identity.client_info != gs.client_info.client_info || identity.user_agent != gs.client_info.user_agent {\n            bail!(\"Anisette metadata differs from the active session; sign-in stopped\");\n        }\n        if self.state.is_none() {\n            self.state = Some(\n                load_bound_state(self.storage.as_ref(), &endpoint, &identity)?\n                    .unwrap_or_else(AnisetteState::new)\n            );\n        }\n\n        let state = self.state.as_mut().ok_or_report()?;\n        if !state.is_provisioned() {\n            info!(\"Provisioning required for the selected Anisette server\");\n            tokio::time::timeout(\n                std::time::Duration::from_secs(90),\n                Self::provision(state, gs, &self.url, self.websocket_proxy.as_deref()),\n            )\n            .await\n            .context(\"Anisette provisioning timed out\")?\n            .context(\"Failed to provision\")?;\n            if !state.is_provisioned() {\n                bail!(\"Anisette provisioning ended without a usable state\");\n            }\n        }\n        let stored = BoundState {\n            endpoint,\n            client_info: identity.client_info,\n            user_agent: identity.user_agent,\n            state: state.clone(),\n        };\n        let mut bytes = Vec::new();\n        plist::to_writer_binary(&mut bytes, &stored)?;\n        self.storage.store_data(ANISETTE_STATE_KEY, &bytes)?;\n"
+            ],
+            [
+              "vendor/isideload/isideload/src/anisette/remote_v3/mod.rs",
+              "            let Some(msg) = ws.next().await else { continue };",
+              "            let Some(msg) = ws.next().await else {\n                bail!(\"Anisette provisioning socket ended unexpectedly\");\n            };"
+            ],
+            [
+              "vendor/isideload/isideload/src/anisette/remote_v3/mod.rs",
+              "            debug!(\"Received provisioning message: {}\", text);",
+              "            debug!(\"Received provisioning message\");"
+            ],
+            [
+              "vendor/isideload/isideload/src/anisette/remote_v3/state.rs",
+              "    Ok(s.try_into().unwrap())",
+              "    s.try_into().map_err(|_| <D::Error as serde::de::Error>::custom(\"Invalid Anisette identifier length\"))"
+            ],
+            [
+              "src-tauri/src/account.rs",
+              "                .set_client_info_override(interactive_client_identity())\n",
+              ""
+            ],
+            [
+              "src-tauri/src/account.rs",
+              "        .fallback_client_identity(Some(apple_client_identity()))\n",
+              ""
+            ],
+            [
+              "src-tauri/src/renewal/live/saved_session.rs",
+              "            .fallback_client_identity(Some(crate::account::apple_client_identity()))\n",
+              ""
+            ],
+            [
+              "vendor/isideload/isideload/src/anisette/remote_v3/mod.rs",
+              "    #[tokio::test]\n    async fn identity_is_fetched_from_selected_server_and_refreshed() {\n        let (provider, task) = server(vec![\n            (\n                \"200 OK\",\n                r#\"{\"client_info\":\"server-one\",\"user_agent\":\"agent-one\"}\"#,\n            ),\n            (\n                \"200 OK\",\n                r#\"{\"client_info\":\"server-two\",\"user_agent\":\"agent-two\"}\"#,\n            ),\n        ])\n        .await;\n        let first = provider.get_client_info().await.unwrap();\n        let second = provider.get_client_info().await.unwrap();\n        assert_eq!(first.client_info, \"server-one\");\n        assert_eq!(first.user_agent, \"agent-one\");\n        assert_eq!(second.client_info, \"server-two\");\n        assert_eq!(second.user_agent, \"agent-two\");\n        task.await.unwrap();\n    }\n\n",
+              "    #[tokio::test]\n    async fn metadata_is_consistent_within_a_provider() {\n        let (provider, task) = server(vec![(\n            \"200 OK\",\n            r#\"{\"client_info\":\"server-one\",\"user_agent\":\"agent-one\"}\"#,\n        )]).await;\n        let first = provider.get_client_info().await.unwrap();\n        task.await.unwrap();\n        let second = provider.get_client_info().await.unwrap();\n        assert_eq!(first.client_info, \"server-one\");\n        assert_eq!(first.user_agent, \"agent-one\");\n        assert_eq!(second.client_info, first.client_info);\n        assert_eq!(second.user_agent, first.user_agent);\n        let (other, task) = server(vec![(\n            \"200 OK\",\n            r#\"{\"client_info\":\"server-two\",\"user_agent\":\"agent-two\"}\"#,\n        )]).await;\n        assert_eq!(other.get_client_info().await.unwrap().client_info, \"server-two\");\n        task.await.unwrap();\n    }\n\n"
+            ],
+            [
+              "vendor/isideload/isideload/src/anisette/remote_v3/mod.rs",
+              "#[cfg(test)]\nmod endpoint_tests {",
+              "#[cfg(test)]\nmod r2_state_tests {\n    use super::*;\n    use crate::util::storage::InMemoryStorage;\n\n    #[test]\n    fn state_is_bound_to_selected_endpoint_and_metadata() {\n        let storage = InMemoryStorage::new();\n        storage.store(\"anisette_state\", \"legacy\").unwrap();\n        let identity = AnisetteClientInfo {\n            client_info: \"test-client\".into(),\n            user_agent: \"test-agent\".into(),\n        };\n        let endpoint = \"https://one.example.invalid/v3/get_headers\";\n        let mut state = AnisetteState::new();\n        state.adi_pb = Some(vec![1, 2, 3]);\n        let original_id = state.keychain_identifier;\n        let bound = BoundState {\n            endpoint: endpoint.into(),\n            client_info: identity.client_info.clone(),\n            user_agent: identity.user_agent.clone(),\n            state,\n        };\n        let mut bytes = Vec::new();\n        plist::to_writer_binary(&mut bytes, &bound).unwrap();\n        storage.store_data(ANISETTE_STATE_KEY, &bytes).unwrap();\n        assert_eq!(load_bound_state(&storage, endpoint, &identity).unwrap().unwrap().keychain_identifier, original_id);\n        assert!(load_bound_state(&storage, \"https://two.example.invalid/v3/get_headers\", &identity).unwrap().is_none());\n        let changed = AnisetteClientInfo { client_info: \"different\".into(), user_agent: identity.user_agent.clone() };\n        assert!(load_bound_state(&storage, endpoint, &changed).is_err());\n        assert!(storage.delete_if_present(ANISETTE_STATE_KEY).unwrap());\n        assert!(load_bound_state(&storage, endpoint, &identity).unwrap().is_none());\n        assert_eq!(storage.retrieve(\"anisette_state\").unwrap().as_deref(), Some(\"legacy\"));\n    }\n\n    #[test]\n    fn corrupt_state_returns_error_not_panic() {\n        let storage = InMemoryStorage::new();\n        storage.store_data(ANISETTE_STATE_KEY, b\"not a plist\").unwrap();\n        let identity = AnisetteClientInfo { client_info: \"test\".into(), user_agent: \"test\".into() };\n        assert!(load_bound_state(&storage, \"https://one.example.invalid/v3/get_headers\", &identity).is_err());\n    }\n}\n\n#[cfg(test)]\nmod endpoint_tests {"
+            ],
+            [
+              "src-tauri/src/account.rs",
+              "// Match iLoader v2.4.5 for interactive sign-in. Keep the older -23782 fallback.\nfn interactive_client_identity() -> AnisetteClientInfo {\n    AnisetteClientInfo {\n        client_info:\n            \"<MacBookPro17,1> <Mac OS X;27.2.1;26B131> <com.apple.AuthKit/1 (com.apple.akd/1.0)>\"\n                .into(),\n        user_agent: \"akd/1.0 CFNetwork/3896.200.61 Darwin/27.2.0\".into(),\n    }\n}\n\npub(crate) fn apple_client_identity() -> AnisetteClientInfo {\n    AnisetteClientInfo {\n        client_info: \"<Mac15,7> <macOS;27.0;26A428> <com.apple.AuthKit/1 (com.apple.akd/1.0)>\"\n            .into(),\n        user_agent: \"akd/1.0 CFNetwork/811.5.4\".into(),\n    }\n}\n\n",
+              ""
+            ],
+            [
+              "src-tauri/src/account.rs",
+              "        AnisetteClientInfo,\n",
+              ""
+            ],
+            [
+              "vendor/isideload/isideload/src/anisette/remote_v3/mod.rs",
+              "        Ok(info.clone())\n    }\n\n    fn prepare_reprovision",
+              "        Ok((*info).clone())\n    }\n\n    fn prepare_reprovision"
+            ],
+            [
+              "vendor/isideload/isideload/src/auth/grandslam.rs",
+              "        assert!(!is_stale_identity_rejection(&response_with_ec(-22421)));",
+              "        assert!(!is_stale_identity_rejection(&response_with_ec(-22421)));\n        assert!(!is_stale_identity_rejection(&response_with_ec(-29004)));\n        assert!(response_with_ec(-29004).check_grandslam_error().is_err());"
+            ]
+          ]''')
+          pending = {}
+          for name, old, new in edits:
+              path = Path(name)
+              source = pending.get(name)
+              if source is None:
+                  source = path.read_text(encoding="utf-8")
+              if source.count(old) != 1:
+                  raise SystemExit(f"Patch anchor mismatch: {name}: {old[:70]}")
+              pending[name] = source.replace(old, new, 1)
+          for name, source in pending.items():
+              Path(name).write_text(source, encoding="utf-8", newline="\n")
+          print(f"Applied {len(edits)} checked replacements in {len(pending)} files.")
+          subprocess.run(["git", "diff", "--check"], check=True)
+      - name: Prepare explicitly licensed signing source
+        shell: python
+        run: |
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import shutil
+          import subprocess
+          import tempfile
+          import urllib.request
+          revision = "bfc6c764b3aa56948cf0f785f8d373e84d290d00"
+          origin = "https://github.com/nab138/apple-crates"
+          library = Path("third_party/apple-codesign-quick")
+          if library.exists():
+              raise SystemExit("Unexpected existing signer source")
+          with tempfile.TemporaryDirectory() as directory:
+              checkout = Path(directory)
+              subprocess.run(["git", "init", str(checkout)], check=True)
+              subprocess.run(["git", "-C", str(checkout), "fetch", "--depth=1", origin, revision], check=True)
+              subprocess.run(["git", "-C", str(checkout), "checkout", "--detach", "FETCH_HEAD"], check=True)
+              actual = subprocess.check_output(["git", "-C", str(checkout), "rev-parse", "HEAD"], text=True).strip()
+              if actual != revision:
+                  raise SystemExit("Unexpected signing source revision")
+              names = subprocess.check_output(["git", "-C", str(checkout), "ls-files", "-z", "--", "apple-codesign-quick"]).decode("utf-8").split("\0")
+              for name in filter(None, names):
+                  relative = Path(name).relative_to("apple-codesign-quick")
+                  source = checkout / name
+                  if source.is_symlink() or not source.is_file():
+                      raise SystemExit("Unexpected signing source entry: " + name)
+                  dest = library / relative
+                  dest.parent.mkdir(parents=True, exist_ok=True)
+                  shutil.copyfile(source, dest)
+          manifest = library / "Cargo.toml"
+          content = manifest.read_text(encoding="utf-8")
+          if 'license = "LGPL-2.1-or-later"' not in content or 'name = "apple-codesign-quick"' not in content:
+              raise SystemExit("Signing package does not declare the expected license/name")
+          # Standalone the selected package (native Windows target only). Use the
+          # exact workspace dependency declarations without copying other crates.
+          original = content
+          for key, value in {"plist": "1", "thiserror": "2", "sha1": "0.11.0", "sha2": "0.11.0"}.items():
+              target = key + ".workspace = true"
+              if content.count(target) != 1:
+                  raise SystemExit("Unexpected signer manifest: " + target)
+              content = content.replace(target, key + ' = "' + value + '"')
+          (library / "Cargo.toml.upstream").write_text(original, encoding="utf-8")
+          manifest.write_text(content, encoding="utf-8", newline="\n")
+          licenses = {
+              "LGPL-2.1-only.txt": ("COPYING.LESSER", "c6487f4fdf701640ac0f559eb0130cdf76c5d3f4"),
+              "GPL-2.0-only.txt": ("COPYING", "17cb286430a4d8094e473d06bd7f50f40438ddba"),
+          }
+          for remote, (name, expected) in licenses.items():
+              url = "https://raw.githubusercontent.com/spdx/license-list-data/v3.26.0/text/" + remote
+              with urllib.request.urlopen(url, timeout=30) as response:
+                  data = response.read()
+              actual = hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+              if actual != expected:
+                  raise SystemExit("Unexpected license text: " + remote)
+              (library / name).write_bytes(data)
+          (library / "PROVENANCE.md").write_text(
+              "# Signing library provenance\n\n"
+              "apple-codesign-quick, revision " + revision + "\n"
+              "Source: " + origin + "\n"
+              "Original project: https://github.com/Dadoum/apple-crates\n"
+              "License as declared by the exact upstream Cargo.toml: LGPL-2.1-or-later.\n"
+              "COPYING.LESSER and COPYING: verified verbatim SPDX license text (v3.26.0).\n"
+              "Changes for this experiment (2026-12-26): standalone manifest with the "
+              "four inherited dependency versions expanded; added license texts and this provenance notice. "
+              "Original manifest is retained as Cargo.toml.upstream. No signing implementation changes.\n"
+              "Users may modify this local library and rebuild/relink WatchBridge.\n",
+              encoding="utf-8")
+          changes = {
+              "src-tauri/Cargo.toml": [
+                  ('apple-codesign = { version = "0.1.0", git = "https://github.com/nab138/apple-crates" }',
+                   'apple-codesign = { version = "0.1.0", package = "apple-codesign-quick", path = "../third_party/apple-codesign-quick" }')
+              ],
+              "vendor/isideload/isideload/Cargo.toml": [
+                  ('apple-codesign = { git = "https://github.com/nab138/apple-crates", version = "0.1.0", package = "apple-codesign" }',
+                   'apple-codesign = { version = "0.1.0", package = "apple-codesign-quick", path = "../../../third_party/apple-codesign-quick" }'),
+                  (', "apple-codesign/wasm"', '')
+              ],
+              "scripts/Build-Windows.ps1": [
+                  ("pending-signing-dependency-clarification; see LICENSES.zip",
+                   "signer declares LGPL-2.1-or-later; complete review and physical testing pending; see LICENSES.zip")
+              ],
+              "scripts/Collect-Licenses.py": [
+                  ("pending-signing-dependency-clarification", "signer-declaration-verified-other-dependencies-review"),
+                  ("License review remains pending; see docs/LICENSE_REVIEW.md.", "See docs/LICENSE_REVIEW.md for the scope of the review.")
+              ]
+          }
+          for name, edits in changes.items():
+              path = Path(name)
+              source = path.read_text(encoding="utf-8")
+              for old, new in edits:
+                  if source.count(old) != 1:
+                      raise SystemExit("Patch anchor mismatch: " + name + " " + old)
+                  source = source.replace(old, new, 1)
+              path.write_text(source, encoding="utf-8", newline="\n")
+          review = Path("docs/LICENSE_REVIEW.md")
+          previous = review.read_text(encoding="utf-8")
+          review.write_text(
+              "# Experimental R2 licensed signer review\n\n"
+              "This branch replaces the previously unclarified 5da0b8df signing dependency.\n"
+              "The selected signer (bfc6c764b3aa56948cf0f785f8d373e84d290d00) "
+              "declares LGPL-2.1-or-later in its own upstream Cargo.toml. See third_party/apple-codesign-quick/PROVENANCE.md.\n"
+              "The corresponding local signing source and original manifest plus license texts "
+              "are included with the source bundle. The native app and vendored isideload "
+              "use this local path dependency so the user can modify and relink it. "
+              "Wasm is not tested in this Windows experiment.\n"
+              "Original MIT and branding notices are retained. The build inventory records "
+              "other dependency declarations and notices; this is not a complete legal audit. "
+              "No physical login or signing test has yet been performed. "
+              "Modifications and reverse engineering to debug changes to the LGPL library are permitted as provided by that license.\n\n"
+              "## Historical review before signer replacement\n\n" + previous,
+              encoding="utf-8")
+          with Path("THIRD_PARTY_NOTICES.md").open("a", encoding="utf-8") as notice:
+              notice.write("\n\n## Experimental signer: apple-codesign-quick\n"
+                           "Original project: Dadoum/apple-crates; fork: nab138/apple-crates.\n"
+                           "Revision: " + revision + ". License: LGPL-2.1-or-later.\n"
+                           "Corresponding sources and license texts: third_party/apple-codesign-quick.\n")
+          cfg_path = Path("src-tauri/tauri.conf.json")
+          cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+          cfg["app"]["windows"][0]["title"] = "WatchBridge R2 - licensed signer test"
+          cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+          subprocess.run(["git", "diff", "--check"], check=True)
+      - name: Resolve changed signer and validate dependency graph
+        shell: pwsh
+        run: |
+          cargo update --workspace --manifest-path src-tauri/Cargo.toml
+          if ($LASTEXITCODE) { throw 'Dependency resolution failed' }
+          cargo metadata --locked --format-version 1 --manifest-path src-tauri/Cargo.toml | Set-Content -Encoding utf8 dependency-metadata.json
+          if ($LASTEXITCODE) { throw 'Dependency metadata failed' }
+          $metadata = Get-Content dependency-metadata.json -Raw | ConvertFrom-Json
+          $signer = @($metadata.packages | Where-Object { $_.name -eq 'apple-codesign-quick' })
+          if ($signer.Count -ne 1 -or $signer[0].license -ne 'LGPL-2.1-or-later' -or $signer[0].source -ne $null) { throw 'Expected exactly one local licensed signer' }
+          if (@($metadata.packages | Where-Object { $_.name -eq 'apple-codesign' -or $_.source -match 'nab138/apple-crates' }).Count -ne 0) { throw 'Old signing dependency remains' }
+          if (-not ($signer[0].manifest_path -match 'third_party[\\/]apple-codesign-quick[\\/]Cargo.toml$')) { throw 'Unexpected signer path' }
+          git diff --check
+          if ($LASTEXITCODE) { throw 'Diff check failed' }
+      - name: Build and run offline application unit tests
+        shell: pwsh
+        run: .\scripts\Build-Windows.ps1 -BuildExecutable
+      - name: Package binary with corresponding source and notices
+        id: package
+        shell: python
+        run: |
+          import hashlib
+          import json
+          from pathlib import Path
+          import shutil
+          import subprocess
+          import zipfile
+          root = Path.cwd()
+          out = Path("r2-licensed-result")
+          out.mkdir()
+          build = Path("artifacts/windows")
+          with zipfile.ZipFile(build / "LICENSES.zip") as z:
+              inventory = json.loads(z.read("inventory.json"))
+          signers = [p for p in inventory["packages"] if p["name"] == "apple-codesign-quick"]
+          if len(signers) != 1 or signers[0]["license"] != "LGPL-2.1-or-later" or not {"COPYING.LESSER", "COPYING"}.issubset(signers[0]["licenseFiles"]):
+              raise SystemExit("Verified license gate failed")
+          unresolved = [p for p in inventory["packages"] if not p["license"] and not p["licenseFiles"]]
+          (out / "dependency-review.json").write_text(json.dumps({
+              "signer": signers[0],
+              "unresolved_declarations_and_notices": unresolved,
+              "physical_validation": False,
+              "complete_legal_audit": False
+          }, indent=2, ensure_ascii=False), encoding="utf-8")
+          source_paths = [Path(n) for n in subprocess.check_output(["git", "ls-files", "-z"]).decode("utf-8").split("\0") if n]
+          source_paths += [p for p in Path("third_party/apple-codesign-quick").rglob("*") if p.is_file()]
+          instructions = (
+              "WatchBridge R2 experimental Windows build\n"
+              "No login or physical device validation was performed by CI. No Apple account credentials are required for rebuilding.\n\n"
+              "Source: AdminZachary/WatchBridge 712a855037cf5014f69d36944b3569dd9b8c47fb plus R2 patches and licensed signer migration.\n"
+              "The signer is apple-codesign-quick (nab138/apple-crates bfc6c764b3aa56948cf0f785f8d373e84d290d00, original Dadoum/apple-crates), LGPL-2.1-or-later.\n"
+              "See SOURCE.zip, third_party/apple-codesign-quick/COPYING.LESSER and PROVENANCE.md; original application and other dependency notices are in LICENSES.zip.\n"
+              "To rebuild: extract SOURCE.zip, open PowerShell in its root, install Git, Python, Bun, Rust MSVC toolchain, Visual Studio C++ Build Tools, and any Perl/make prerequisites required by the locked dependencies. "
+              "Run git init (if extracted without git metadata), git add ., git -c user.name=Local -c user.email=local@example.invalid commit -m local-source, then run .\\scripts\\Build-Windows.ps1 -BuildExecutable. "
+              "The lockfiles are included. Dependencies can be retrieved from the registries specified in those lockfiles. "
+              "To modify and relink the signer, edit third_party/apple-codesign-quick and rerun the same build script. "
+              "Modification and reverse engineering to debug such changes are permitted by LGPL terms.\n"
+              "This is an unsigned test executable, not a release or proof of successful watch installation.\n"
+          )
+          (out / "README.txt").write_text(instructions, encoding="utf-8")
+          with zipfile.ZipFile(out / "SOURCE.zip", "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as z:
+              for p in sorted(set(source_paths)):
+                  if not p.is_file() or p.is_symlink() or p.is_absolute() or ".." in p.parts:
+                      raise SystemExit("Unexpected source archive entry: " + str(p))
+                  z.write(p, p.as_posix())
+              z.writestr("REBUILD-R2.txt", instructions)
+          for name in ("BUILD.json", "LICENSES.zip"):
+              shutil.copyfile(build / name, out / name)
+          if not unresolved:
+              shutil.copyfile(build / "WatchBridge.exe", out / "WatchBridge.exe")
+              print("Signer source and notice gates passed; experimental executable bundled with source.")
+          else:
+              print("Binary withheld: packages without license declarations and notice files need review.")
+              print([f"{p['ecosystem']}:{p['name']}@{p['version']}" for p in unresolved])
+          (out / "SHA256SUMS.txt").write_text(
+              "".join(hashlib.sha256(p.read_bytes()).hexdigest() + "  " + p.name + "\n" for p in sorted(out.iterdir()) if p.is_file()),
+              encoding="ascii")
+      - name: Upload experimental result with sources
+        uses: actions/upload-artifact@v4
+        with:
+          name: WatchBridge-R2-licensed-result
+          path: r2-licensed-result/
+          if-no-files-found: error
+          retention-days: 5
