@@ -1,0 +1,40 @@
+name: WatchBridge local preflight
+on:
+  push:
+    branches: [watchbridge-r2]
+    paths:
+      - 'tools/WatchBridge-LocalPreflight.ps1'
+      - 'tools/Abrir-diagnostico.cmd'
+      - '.github/workflows/watchbridge-preflight.yml'
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Validate with Windows PowerShell 5.1 and run smoke checks
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tokens = $null
+          $errors = $null
+          $null = [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path tools/WatchBridge-LocalPreflight.ps1).Path, [ref]$tokens, [ref]$errors)
+          if (@($errors).Count -ne 0) { $errors | Format-List; throw 'PowerShell syntax check failed' }
+          & .\tools\WatchBridge-LocalPreflight.ps1 -SelfTest
+          & .\tools\WatchBridge-LocalPreflight.ps1 -ReportOnly
+      - name: Package standalone diagnostic
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force preflight | Out-Null
+          Copy-Item tools/WatchBridge-LocalPreflight.ps1,tools/Abrir-diagnostico.cmd,docs/watchbridge-local-auth.md preflight
+          Get-ChildItem preflight -File | ForEach-Object { (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower() + '  ' + $_.Name } | Set-Content -Encoding ascii preflight/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WatchBridge-LocalPreflight
+          path: preflight/
+          if-no-files-found: error
+          retention-days: 7
