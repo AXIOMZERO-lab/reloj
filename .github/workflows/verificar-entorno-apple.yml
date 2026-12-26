@@ -1,0 +1,40 @@
+name: Verificar entorno Apple
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/verificar-entorno-apple.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  comprobar-xcode:
+    name: Xcode y SDK watchOS
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - name: Mostrar versiones del sistema y Xcode
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcode-select -p
+      - name: Enumerar SDK disponibles
+        run: |
+          xcodebuild -showsdks
+      - name: Verificar SDK watchOS
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -showsdks | tee /tmp/apple-sdks.txt
+          if ! grep -qi 'watchos' /tmp/apple-sdks.txt; then
+            echo "::error::El runner no expone el SDK watchOS."
+            exit 1
+          fi
+          echo "SDK watchOS detectado correctamente."
+      - name: Verificar herramientas de firma
+        run: |
+          xcrun --find codesign || true
+          /usr/bin/codesign --version
