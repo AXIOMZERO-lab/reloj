@@ -1,0 +1,27 @@
+name: Compilar isideload original
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/compilar-isideload-original.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Rzbck/isideload
+          ref: f7b9f3da570edd6824c29680545e710846d07df5
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test -p isideload --lib --locked
+      - run: cargo build -p minimal --locked
+      - run: Get-FileHash target/debug/minimal.exe -Algorithm SHA256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: isideload-original-windows
+          path: target/debug/minimal.exe
+          if-no-files-found: error
