@@ -59,3 +59,18 @@ funcional ni solucion verificada del rechazo de Apple.
 - Apple Personal Team: https://developer.apple.com/help/account/basics/about-your-developer-account
 
 No hay todavia prueba fisica de un proveedor local compatible ni de instalacion en el Apple Watch Ultra 2 del usuario.
+
+## R3: verificacion estatica del candidato
+
+WatchBridge Diagnostics 1.1.0 verifica la existencia de una exportacion candidata en
+la tabla PE de CoreADI x64 firmado. Diferencia exportacion directa, reenviada, ausente
+e inspeccion inconclusa. No ejecuta la DLL, no llama a sus funciones ni recoge tokens.
+La presencia de una exportacion no valida su ABI, licencia, dependencias ni autenticacion.
+El instalador mantiene el mismo AppId que la version 1.0.0. La actualizacion sobre una
+instalacion real previa no se ha probado; la instalacion limpia y desinstalacion si.
+
+CI Windows verificada: https://github.com/AXIOMZERO-lab/reloj/actions/runs/51923448040
+Artefacto: https://github.com/AXIOMZERO-lab/reloj/actions/runs/51923448040/artifacts/17902626706
+SHA256 del ZIP: 6a4f911bb7258157399a5de9f8c9a14ed867bcc0671a45fb3bc477b3affa2094
+
+La comprobacion del equipo real sigue pendiente. R3 aun no autentica ni instala IPA.
