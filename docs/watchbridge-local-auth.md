@@ -9,15 +9,36 @@
 
 ## Ejecutar el diagnostico
 
-Descomprimir todo el artefacto de la prueba Windows (o descargar ambos archivos de tools en la misma carpeta).
-Abrir **Abrir-diagnostico.cmd**, pulsar **Revisar Windows** y usar **Copiar informe**.
-No requiere administrador, no instala programas, no solicita Apple ID ni conecta con el reloj.
-Si la politica de Windows impide ejecutar el script, detenerse; no cambiar la politica ni desactivar protecciones.
+Usar WatchBridge Diagnostics 1.0.0, artefacto Windows verificado:
+https://github.com/AXIOMZERO-lab/reloj/actions/runs/51920813665/artifacts/17901665682
 
-El informe busca un CoreADI de Apple con firma Authenticode valida y arquitectura x64 en instalaciones habituales de iTunes/iCloud,
-y consulta el servicio de dispositivo y la presencia (no los valores) de proxies. Una comprobacion de firma puede utilizar la
-validacion de confianza de Windows; no hacemos peticiones de autenticacion. Las ubicaciones inaccesibles o no contempladas
-son inconclusas. No se carga ninguna biblioteca ni se leen archivos de cuenta, pairing, certificados privados o tokens.
+Abrir el EXE portable o el instalador con desinstalador, pulsar Revisar Windows y Copiar informe.
+No requiere administrador; el usuario no necesita comandos. No carga DLLs, no realiza
+autenticacion ni lee almacenes de credenciales. La firma se valida con confianza en cache,
+sin comprobar revocacion en linea.
+
+## Resultado de prueba fisica (2026-12-26)
+
+- La aplicacion oficial Apple Devices reconoce el iPhone por USB (confirmacion manual).
+- Se detectaron CoreADI64.dll y CoreADI.dll x64, version 7.2.0.0, con firma Apple
+  confiable en cache. No se ejecutaron sus funciones.
+- La consulta del servicio clasico de dispositivos fue inconclusa. La deteccion oficial
+  del iPhone demuestra conectividad USB en ese entorno, no compatibilidad con el transporte de Bridge.
+- El bloqueo previamente reproducido sigue siendo GrandSlam -29004 en la autenticacion inicial,
+  antes de la fase de firma y despliegue. No se atribuye a la conexion USB.
+- WatchBridge upstream solo declara el proveedor remote_v3 en el modulo anisette. El
+  candidato library-coreadi usa una interfaz privada y no tiene licencia explicita en su
+  manifiesto revisado; su presencia no prueba compatibilidad ni autoriza su incorporacion.
+- Informes recientes de iLoader reproducen el mismo error incluso en equipos que tienen
+  Apple Devices/iTunes y en otros sistemas. Ver #1600, #1602 y #1624:
+  https://github.com/nab138/iloader/issues/1600
+  https://github.com/nab138/iloader/issues/1602
+  https://github.com/nab138/iloader/issues/1624
+
+Decision: conservar la compilacion R2 y no solicitar mas intentos de autenticacion
+ni desinstalar los componentes oficiales. Un proveedor local requiere una implementacion
+con licencia clara, interfaz compatible y prueba real independiente. No hay instalador R3
+funcional ni solucion verificada del rechazo de Apple.
 
 ## Criterios para avanzar
 
