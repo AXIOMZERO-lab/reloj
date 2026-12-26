@@ -16,8 +16,8 @@ using Microsoft.Win32;
 [assembly: System.Reflection.AssemblyDescription("Diagnóstico local y de solo lectura de componentes Apple")]
 [assembly: System.Reflection.AssemblyCompany("AXIOMZERO-lab")]
 [assembly: System.Reflection.AssemblyProduct("WatchBridge Diagnostics")]
-[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("1.1.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.1.0.0")]
 
 namespace WatchBridgeDiagnostics
 {
@@ -72,6 +72,7 @@ namespace WatchBridgeDiagnostics
         public string Report;
         public string DeviceService;
         public int SignedNativeCandidates;
+        public int DirectInterfaceCandidates;
         public int Libraries;
         public bool Proxy;
         public bool ProxyUnknown;
@@ -210,6 +211,112 @@ namespace WatchBridgeDiagnostics
         }
     }
 
+
+    // Static PE export-table inspection: no library loading, no calls into Apple code.
+    internal static class ExportProbe
+    {
+        private sealed class Section { public uint Rva, Size, Raw, Offset; }
+        private static uint U32(byte[] a, long p)
+        {
+            if (p < 0 || p > a.Length - 4L) throw new InvalidDataException();
+            return BitConverter.ToUInt32(a, (int)p);
+        }
+        private static ushort U16(byte[] a, long p)
+        {
+            if (p < 0 || p > a.Length - 2L) throw new InvalidDataException();
+            return BitConverter.ToUInt16(a, (int)p);
+        }
+        private static long Map(byte[] a, List<Section> sections, uint headers, uint rva, long count)
+        {
+            if (count <= 0) throw new InvalidDataException();
+            long end = (long)rva + count;
+            if (rva < headers && end <= headers && end <= a.Length) return rva;
+            foreach (var section in sections)
+            {
+                long delta = (long)rva - section.Rva;
+                if (delta >= 0 && delta + count <= section.Raw && delta + count <= Math.Max(section.Size, section.Raw))
+                {
+                    long offset = section.Offset + delta;
+                    if (offset >= 0 && offset + count <= a.Length) return offset;
+                }
+            }
+            throw new InvalidDataException();
+        }
+        private static string Name(byte[] a, List<Section> sections, uint headers, uint rva)
+        {
+            var name = new StringBuilder();
+            for (int i = 0; i < 512; ++i)
+            {
+                long offset = Map(a, sections, headers, checked(rva + (uint)i), 1);
+                byte b = a[(int)offset];
+                if (b == 0) return name.ToString();
+                if (b < 32 || b > 126) throw new InvalidDataException();
+                name.Append((char)b);
+            }
+            throw new InvalidDataException();
+        }
+        public static string Check(string path, string expected)
+        {
+            try
+            {
+                byte[] a;
+                using (var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+                using (var reader = new BinaryReader(stream))
+                {
+                    if (stream.Length < 64 || stream.Length > 64L * 1024 * 1024) return "inconcluso";
+                    a = reader.ReadBytes((int)stream.Length);
+                    if (a.Length != stream.Length) return "inconcluso";
+                }
+                if (U16(a, 0) != 0x5A4D) throw new InvalidDataException();
+                long pe = U32(a, 60);
+                if (pe < 64 || U32(a, pe) != 0x4550) throw new InvalidDataException();
+                int count = U16(a, pe + 6);
+                int optSize = U16(a, pe + 20);
+                long opt = pe + 24, sectionTable = opt + optSize;
+                if (count < 1 || count > 96 || sectionTable + 40L * count > a.Length) throw new InvalidDataException();
+                int magic = U16(a, opt);
+                int dirs = magic == 0x20b ? 112 : magic == 0x10b ? 96 : 0;
+                if (dirs == 0 || optSize < dirs || optSize < 64) throw new InvalidDataException();
+                uint headers = U32(a, opt + 60);
+                if (headers > a.Length || headers < sectionTable + 40L * count) throw new InvalidDataException();
+                uint nDirs = U32(a, opt + dirs - 4);
+                if (nDirs == 0) return "ausente";
+                if (optSize < dirs + 8) throw new InvalidDataException();
+                uint exportRva = U32(a, opt + dirs), exportSize = U32(a, opt + dirs + 4);
+                if (exportRva == 0 && exportSize == 0) return "ausente";
+                if (exportRva == 0 || exportSize < 40 || (long)exportRva + exportSize > UInt32.MaxValue) throw new InvalidDataException();
+                var sections = new List<Section>();
+                for (int i = 0; i < count; ++i)
+                {
+                    long p = sectionTable + i * 40L;
+                    var section = new Section { Size = U32(a, p + 8), Rva = U32(a, p + 12), Raw = U32(a, p + 16), Offset = U32(a, p + 20) };
+                    if ((long)section.Offset + section.Raw > a.Length) throw new InvalidDataException();
+                    sections.Add(section);
+                }
+                long e = Map(a, sections, headers, exportRva, 40);
+                uint functions = U32(a, e + 20), names = U32(a, e + 24);
+                if (names == 0) return "ausente";
+                if (names > 32768 || functions == 0 || functions > 65536 || names > functions) throw new InvalidDataException();
+                long f = Map(a, sections, headers, U32(a, e + 28), functions * 4L);
+                long n = Map(a, sections, headers, U32(a, e + 32), names * 4L);
+                long o = Map(a, sections, headers, U32(a, e + 36), names * 2L);
+                for (int i = 0; i < names; i++)
+                {
+                    if (!String.Equals(Name(a, sections, headers, U32(a, n + i * 4L)), expected, StringComparison.Ordinal)) continue;
+                    uint ordinal = U16(a, o + i * 2L);
+                    if (ordinal >= functions) throw new InvalidDataException();
+                    uint function = U32(a, f + ordinal * 4L);
+                    if (function == 0) throw new InvalidDataException();
+                    if (function >= exportRva && (long)function < (long)exportRva + exportSize) return "reenviada";
+                    Map(a, sections, headers, function, 1);
+                    return "directa";
+                }
+                return "ausente";
+            }
+            catch { return "inconcluso"; }
+        }
+    }
+
     internal static class Probe
     {
         public static string ImageArchitecture(string path)
@@ -281,7 +388,7 @@ namespace WatchBridgeDiagnostics
         {
             var output = new StringBuilder();
             var result = new ScanResult();
-            output.AppendLine("WATCHBRIDGE DIAGNOSTICS 1.0");
+            output.AppendLine("WATCHBRIDGE DIAGNOSTICS 1.1");
             output.AppendLine("Informe local de solo lectura; sin cuentas ni identificadores.");
             output.AppendLine("Arquitectura de Windows: " + (Environment.Is64BitOperatingSystem ? "64 bits" : "32 bits"));
             result.DeviceService = Service("Apple Mobile Device Service");
@@ -339,12 +446,20 @@ namespace WatchBridgeDiagnostics
                     result.Libraries += 1;
                     output.AppendLine(file + " | " + root.Origin + " | " + architecture + " | v" + VersionOf(path) + " | " + trust);
                     if (file.StartsWith("CoreADI", StringComparison.OrdinalIgnoreCase) && architecture == "x64" && trust == "Apple: firma confiable en caché")
+                    {
                         result.SignedNativeCandidates += 1;
+                        // Published interface name from upstream research; never invoke it.
+                        string marker = ExportProbe.Check(path, "vdfut768ig");
+                        output.AppendLine("  Interfaz candidata R3 (tabla PE): " + marker);
+                        if (marker == "directa") result.DirectInterfaceCandidates += 1;
+                    }
                 }
             }
             if (result.Libraries == 0) output.AppendLine("No se encontraron bibliotecas en las ubicaciones consultadas; no demuestra su ausencia.");
             output.AppendLine("Inspección: " + (incomplete ? "parcial; algunas ubicaciones no fueron accesibles" : "ubicaciones previstas consultadas"));
             output.AppendLine("CoreADI x64 con firma Apple confiable en caché: " + result.SignedNativeCandidates);
+            output.AppendLine("Exportación directa candidata R3: " + result.DirectInterfaceCandidates);
+            output.AppendLine("La presencia de una exportación no valida el ABI, sus dependencias, licencia ni autenticación.");
             output.AppendLine();
             output.AppendLine(result.SignedNativeCandidates > 0
                 ? "RESULTADO: existe un candidato para estudiar autenticación local; compatibilidad con Apple aún no demostrada."
@@ -378,10 +493,16 @@ namespace WatchBridgeDiagnostics
                 bytes[60] = 255;
                 File.WriteAllBytes(path, bytes); Require(ImageArchitecture(path) == "inválida", "bounds");
                 File.WriteAllBytes(path, new byte[]{0,1,2}); Require(ImageArchitecture(path) == "inválida", "short");
+                Require(ExportProbe.Check(path, "test") == "inconcluso", "malformed export PE");
+                string system = Path.Combine(Environment.SystemDirectory, "kernel32.dll");
+                string found = ExportProbe.Check(system, "GetCurrentProcessId");
+                Require(found == "directa" || found == "reenviada", "known PE export");
+                Require(ExportProbe.Check(system, "__wb_nonexistent_77B5_DB") == "ausente", "absent export");
+                Require(ExportProbe.Check(Path.Combine(directory, "missing.dll"), "test") == "inconcluso", "missing PE");
                 var scan = Scan();
                 Require(scan.Report.Contains("CoreADI x64") && scan.Report.Contains("No se cargó ninguna DLL"), "report");
                 Require(!scan.Report.Contains(Environment.UserName + "\\"), "privacy");
-                return "8 comprobaciones automáticas superadas: PE x64/x86/ARM64, límites, truncamiento, firma inválida, informe y privacidad.";
+                return "12 comprobaciones automáticas superadas: arquitectura, límites, truncamiento, firma, informe, privacidad y análisis estático de exportaciones.";
             }
             finally { Directory.Delete(directory, true); }
         }
@@ -429,7 +550,7 @@ namespace WatchBridgeDiagnostics
             var title = LabelText("WatchBridge Diagnostics", 24, fg, true);
             title.Dock = DockStyle.Fill; title.TextAlign = ContentAlignment.MiddleLeft;
             header.Controls.Add(title, 0, 0);
-            var edition = LabelText("AXIOMZERO  /  1.0", 10, accent, true);
+            var edition = LabelText("AXIOMZERO  /  1.1", 10, accent, true);
             edition.TextAlign = ContentAlignment.MiddleRight; edition.Dock = DockStyle.Fill;
             header.Controls.Add(edition, 1, 0);
             var sub = LabelText("Diagnóstico local de Apple en Windows · sin iniciar sesión ni modificar dispositivos.", 10, muted, false);
@@ -524,8 +645,8 @@ namespace WatchBridgeDiagnostics
                 bool running = result.DeviceService == "Running";
                 serviceValue.Text = running ? "Activo" : "Revisar";
                 serviceValue.ForeColor = running ? accent : warning;
-                adiValue.Text = result.SignedNativeCandidates > 0 ? result.SignedNativeCandidates+" verificado(s)" : "No verificado";
-                adiValue.ForeColor = result.SignedNativeCandidates > 0 ? accent : warning;
+                adiValue.Text = result.DirectInterfaceCandidates > 0 ? result.DirectInterfaceCandidates+" candidato(s)" : "No verificada";
+                adiValue.ForeColor = result.DirectInterfaceCandidates > 0 ? accent : warning;
                 proxyValue.Text = result.Proxy ? "Detectado" : result.ProxyUnknown ? "Inconcluso" : "No detectado";
                 proxyValue.ForeColor = result.Proxy || result.ProxyUnknown ? warning : accent;
                 report.Text=result.Report;

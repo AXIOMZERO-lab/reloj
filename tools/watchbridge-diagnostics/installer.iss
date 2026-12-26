@@ -1,7 +1,7 @@
 [Setup]
 AppId={{FD06F9C2-75BE-4EA6-9E50-A05CB1E8D3CB}
 AppName=WatchBridge Diagnostics
-AppVersion=1.0.0
+AppVersion=1.1.0
 AppPublisher=AXIOMZERO-lab
 DefaultDirName={localappdata}\Programs\AXIOMZERO\WatchBridge Diagnostics
 DefaultGroupName=WatchBridge Diagnostics
