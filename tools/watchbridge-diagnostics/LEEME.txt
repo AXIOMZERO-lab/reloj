@@ -1,0 +1,15 @@
+WatchBridge Diagnostics 1.0.0 · AXIOMZERO-lab
+
+Aplicación de diagnóstico local para Windows 10/11 x64. No diagnostica la contraseña ni autentica Apple ID; comprueba los requisitos para estudiar una opción de autenticación local. El modo de firma se revisa sin consulta de revocación en línea y con la confianza disponible en caché.
+
+Instalación: abre WatchBridge-Diagnostics-Setup.exe. El instalador de usuario no requiere permisos de administrador. Crea una entrada en Configuración > Aplicaciones > Aplicaciones instaladas y dos accesos directos en Inicio: abrir y desinstalar.
+
+Portable: abre WatchBridge-Diagnostics.exe directamente. No instala servicios, no añade elementos al inicio, no crea carpetas de aplicación ni guarda informes. Para quitarlo, ciérralo y elimina el EXE (y sus archivos descargados).
+
+Uso: pulsa Revisar Windows y después Copiar informe. La app no carga bibliotecas Apple, no consulta cuentas, no registra identificadores de dispositivo ni rutas personales, ni envía el informe. El contenido se comparte únicamente si tú lo copias y pegas.
+
+Desinstalación: Windows > Configuración > Aplicaciones instaladas > WatchBridge Diagnostics > Desinstalar, o el acceso correspondiente del menú Inicio. Solo elimina los archivos propios instalados y sus accesos directos. El resto de WatchBridge, iTunes, iCloud, iPhone y Apple Watch no se modifican.
+
+Aviso: aplicación experimental sin certificado de firma Authenticode del editor; Windows puede mostrar un aviso. No desactives protecciones del sistema. Revisa SHA256SUMS.txt y el código original en el repositorio. Si no puedes ejecutarla de forma segura, detente.
+
+Código: https://github.com/AXIOMZERO-lab/reloj/tree/watchbridge-r2/tools/watchbridge-diagnostics
