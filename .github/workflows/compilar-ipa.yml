@@ -1,0 +1,32 @@
+name: Compilar IPA WatchBridge
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['WatchLabIPA/**', '.github/workflows/compilar-ipa.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install xcodegen
+      - run: cd WatchLabIPA && xcodegen generate
+      - name: Compilar iOS y watchOS
+        run: |
+          xcodebuild -project WatchLabIPA/WatchLabIPA.xcodeproj -scheme WatchLabHost -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build
+      - name: Validar y empaquetar IPA
+        run: |
+          mkdir -p output/Payload
+          cp -R build/Build/Products/Release-iphoneos/WatchLabHost.app output/Payload/
+          test -d output/Payload/WatchLabHost.app/Watch/WatchLab.app
+          /usr/libexec/PlistBuddy -c 'Print :WKCompanionAppBundleIdentifier' output/Payload/WatchLabHost.app/Watch/WatchLab.app/Info.plist
+          cd output
+          zip -qry ../WatchLab-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WatchLab-IPA-unsigned
+          path: WatchLab-unsigned.ipa
+          if-no-files-found: error
