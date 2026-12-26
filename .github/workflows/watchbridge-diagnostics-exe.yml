@@ -1,0 +1,95 @@
+name: WatchBridge Diagnostics Windows EXE
+on:
+  push:
+    branches: [watchbridge-r2]
+    paths:
+      - 'tools/watchbridge-diagnostics/**'
+      - '.github/workflows/watchbridge-diagnostics-exe.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tools/watchbridge-diagnostics
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Compile Windows desktop app
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python make-icon.py
+          if ($LASTEXITCODE -ne 0) { throw 'Icon build failed' }
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          & $csc /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /win32manifest:app.manifest /win32icon:build\WatchBridge.ico /out:build\WatchBridge-Diagnostics.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /reference:System.ServiceProcess.dll /reference:System.Core.dll Program.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Native build failed' }
+      - name: Run application tests and GUI smoke check
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = (Resolve-Path build/WatchBridge-Diagnostics.exe).Path
+          $test = Join-Path $env:RUNNER_TEMP 'wb-selftest.txt'
+          $p = Start-Process -FilePath $exe -ArgumentList ('--self-test "' + $test + '"') -PassThru -Wait
+          if ($p.ExitCode -ne 0 -or !(Test-Path $test)) { throw 'Application self-test failed' }
+          Get-Content $test
+          $preview = Join-Path (Get-Location) 'build\GUI-preview.png'
+          $p = Start-Process -FilePath $exe -ArgumentList ('--ui-test "' + $preview + '"') -PassThru -Wait
+          if ($p.ExitCode -ne 0 -or !(Test-Path $preview)) { throw 'GUI smoke check failed' }
+          Write-Host 'GUI initialized and preview rendered'
+      - name: Build per-user installer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iscc = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+          $compiler = if ($iscc) { $iscc.Source } else { Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe' }
+          if (!(Test-Path $compiler)) { throw 'Inno Setup not available on runner' }
+          & $compiler installer.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Installer build failed' }
+      - name: Verify installer and uninstall on runner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $installer = (Resolve-Path dist/WatchBridge-Diagnostics-Setup.exe).Path
+          $target = Join-Path $env:RUNNER_TEMP 'WatchBridgeDiagnosticsInstallTest'
+          $entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{FD06F9C2-75BE-4EA6-9E50-A05CB1E8D3CB}_is1'
+          $exe = Join-Path $target 'WatchBridge-Diagnostics.exe'
+          try {
+            $p = Start-Process -FilePath $installer -ArgumentList ('/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR="' + $target + '"') -Wait -PassThru
+            if ($p.ExitCode -ne 0 -or !(Test-Path $exe) -or !(Test-Path $entry)) { throw 'Installation or uninstall registration failed' }
+            $test = Join-Path $env:RUNNER_TEMP 'wb-installed-test.txt'
+            $p = Start-Process -FilePath $exe -ArgumentList ('--self-test "' + $test + '"') -Wait -PassThru
+            if ($p.ExitCode -ne 0 -or !(Test-Path $test)) { throw 'Installed application test failed' }
+            Get-Content $test
+          } finally {
+            $unins = Get-ChildItem -Path $target -Filter 'unins*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($unins) {
+              $p = Start-Process -FilePath $unins.FullName -ArgumentList '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+              if ($p.ExitCode -ne 0) { throw 'Uninstall failed' }
+            } else { throw 'Uninstaller missing' }
+          }
+          if ((Test-Path $exe) -or (Test-Path $entry)) { throw 'Uninstall left program or registry entry behind' }
+          Write-Host 'Installation, uninstall registration, installed self-test and uninstall verified'
+      - name: Prepare portable and installer artifact
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force release | Out-Null
+          Copy-Item build/WatchBridge-Diagnostics.exe,dist/WatchBridge-Diagnostics-Setup.exe,LEEME.txt release
+          Get-ChildItem release -File | ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash,$_.Name } | Set-Content release/SHA256SUMS.txt -Encoding ascii
+          Get-ChildItem release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WatchBridge-Diagnostics-Windows
+          path: tools/watchbridge-diagnostics/release/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WatchBridge-Diagnostics-GUI-preview
+          path: tools/watchbridge-diagnostics/build/GUI-preview.png
+          if-no-files-found: error
+          retention-days: 7
