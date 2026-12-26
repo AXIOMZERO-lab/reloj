@@ -1,0 +1,47 @@
+name: Compilar app minima watchOS
+on:
+  push:
+    branches: [main]
+    paths:
+      - "WatchLab/**"
+      - ".github/workflows/compilar-watchos.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compilar:
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Comprobar Xcode y SDK
+        run: |
+          xcodebuild -version
+          xcrun --sdk watchos --show-sdk-version
+      - name: Instalar XcodeGen
+        run: |
+          brew install xcodegen
+      - name: Crear proyecto Xcode
+        run: |
+          cd WatchLab
+          xcodegen generate
+      - name: Compilar sin firma para dispositivo watchOS
+        run: |
+          xcodebuild -project WatchLab/WatchLab.xcodeproj \
+            -scheme WatchLab -configuration Debug \
+            -sdk watchos -destination 'generic/platform=watchOS' \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO build
+      - name: Empaquetar app sin firma
+        run: |
+          mkdir -p output
+          cp -R build/DerivedData/Build/Products/Debug-watchos/WatchLab.app output/
+          cd output
+          zip -qry ../WatchLab-unsigned.zip WatchLab.app
+      - name: Publicar artefacto
+        uses: actions/upload-artifact@v4
+        with:
+          name: WatchLab-watchOS-unsigned
+          path: WatchLab-unsigned.zip
+          if-no-files-found: error
+          retention-days: 7
