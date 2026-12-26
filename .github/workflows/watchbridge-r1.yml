@@ -1,0 +1,57 @@
+name: WatchBridge R1
+on:
+  workflow_dispatch:
+  push:
+    paths: ['.github/workflows/watchbridge-r1.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: AdminZachary/WatchBridge
+          ref: v0.1.9
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: oven-sh/setup-bun@v2
+      - run: choco install strawberryperl make --no-progress
+      - name: Apply conservative security patch
+        shell: pwsh
+        run: |
+          $p = 'vendor/isideload/isideload/src/auth/grandslam.rs'
+          $s = Get-Content $p -Raw
+          foreach ($old in @('.danger_accept_invalid_certs(debug)', '.connection_verbose(debug)', '.attach_with(|| resp.clone())?')) {
+            if (!$s.Contains($old)) { throw "Unexpected upstream source: $old" }
+          }
+          $s = $s.Replace('.danger_accept_invalid_certs(debug)', '.danger_accept_invalid_certs(false)').Replace('.connection_verbose(debug)', '.connection_verbose(false)').Replace('.attach_with(|| resp.clone())?', '?').Replace('.attach(pretty_print_dictionary(&dict))','')
+          $s = $s.Replace('use plist_macro::pretty_print_dictionary;', '')
+          Set-Content $p $s -Encoding utf8
+          $p = 'vendor/isideload/isideload/src/anisette/remote_v3/mod.rs'
+          $s = Get-Content $p -Raw
+          $old = 'debug!("Received provisioning message: {}", text);'
+          if (!$s.Contains($old)) { throw 'Unexpected provisioning source' }
+          $s = $s.Replace($old, 'debug!("Received provisioning message");')
+          Set-Content $p $s -Encoding utf8
+          git diff --check
+          git diff
+      - name: Build and test
+        shell: pwsh
+        run: .\scripts\Build-Windows.ps1 -BuildExecutable
+      - name: Collect executable
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem -Recurse -File -Filter WatchBridge.exe | Where-Object { $_.FullName -notmatch 'node_modules' } | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (!$exe) { throw 'Executable not found' }
+          New-Item -ItemType Directory -Force r1-output
+          Copy-Item $exe.FullName r1-output/WatchBridge-R1.exe
+          Get-FileHash r1-output/WatchBridge-R1.exe -Algorithm SHA256 | Out-File r1-output/SHA256.txt
+          git diff | Out-File r1-output/source.patch
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WatchBridge-R1-experimental
+          path: r1-output/
+          if-no-files-found: error
