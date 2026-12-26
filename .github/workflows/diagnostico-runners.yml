@@ -1,0 +1,25 @@
+name: Diagnostico de runners
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/diagnostico-runners.yml']
+permissions:
+  contents: read
+jobs:
+  diagnostico:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - name: Comprobar servidor
+        run: uname -a
+      - name: Comprobar Xcode
+        if: runner.os == 'macOS'
+        run: |
+          xcodebuild -version
+          xcodebuild -showsdks
+          xcrun --sdk watchos --show-sdk-version
