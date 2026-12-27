@@ -48,6 +48,14 @@ enum MotoMath {
         return age >= -2 && age <= limit
     }
 
+    // Local scheduled appearance; same hour means all-day night.
+    static func nightHour(_ hour: Int, start: Int, end: Int) -> Bool {
+        guard (0..<24).contains(hour), (0..<24).contains(start), (0..<24).contains(end) else { return false }
+        if start == end { return true }
+        if start < end { return hour >= start && hour < end }
+        return hour >= start || hour < end
+    }
+
     static func normalizedRotation(_ degrees: Int) -> Int {
         [0, 90, 180, 270].contains(degrees) ? degrees : 0
     }

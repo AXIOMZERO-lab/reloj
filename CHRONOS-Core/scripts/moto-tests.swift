@@ -32,6 +32,13 @@ import Foundation
         """
         let old = try! JSONDecoder().decode(TripSummary.self, from: Data(historical.utf8))
         check(old.ascent == nil && near(old.averageSpeed!, 6), "historical data compatibility")
-        print("Moto telemetry tests passed")
+        check(MotoMath.nightHour(23, start: 18, end: 6), "night before midnight")
+        check(MotoMath.nightHour(2, start: 18, end: 6), "night after midnight")
+        check(!MotoMath.nightHour(6, start: 18, end: 6), "night end exclusive")
+        check(!MotoMath.nightHour(12, start: 18, end: 6), "day")
+        check(MotoMath.nightHour(9, start: 8, end: 11), "schedule without midnight")
+        check(MotoMath.nightHour(12, start: 8, end: 8), "all-day night")
+        check(!MotoMath.nightHour(25, start: 18, end: 6), "invalid hour")
+        print("Moto telemetry and appearance schedule tests passed")
     }
 }

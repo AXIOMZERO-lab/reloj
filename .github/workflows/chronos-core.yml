@@ -1,8 +1,8 @@
-name: Build CHRONOS Fusion
+name: Build CHRONOS Pulse
 on:
   workflow_dispatch:
   push:
-    branches: [chronos-fusion]
+    branches: [chronos-pulse]
     paths:
       - CHRONOS-Core/project.yml
       - 'CHRONOS-Core/iOS/**'
@@ -53,12 +53,12 @@ jobs:
           mkdir -p dist/Payload
           ditto build/Build/Products/Release-iphoneos/CHRONOS.app dist/Payload/CHRONOS.app
           python3 scripts/validate.py dist/Payload/CHRONOS.app
-          (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload CHRONOS-Fusion-1.1-unsigned.ipa)
-          unzip -t dist/CHRONOS-Fusion-1.1-unsigned.ipa
-          shasum -a 256 dist/CHRONOS-Fusion-1.1-unsigned.ipa
+          (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload CHRONOS-Pulse-1.2-unsigned.ipa)
+          unzip -t dist/CHRONOS-Pulse-1.2-unsigned.ipa
+          shasum -a 256 dist/CHRONOS-Pulse-1.2-unsigned.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: CHRONOS-Fusion-1.1-unsigned
-          path: CHRONOS-Core/dist/CHRONOS-Fusion-1.1-unsigned.ipa
+          name: CHRONOS-Pulse-1.2-unsigned
+          path: CHRONOS-Core/dist/CHRONOS-Pulse-1.2-unsigned.ipa
           if-no-files-found: error
           retention-days: 7

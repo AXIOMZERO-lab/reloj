@@ -5,12 +5,13 @@ struct MotoPage: View {
     @ObservedObject var gps: GPS
     @ObservedObject var link: PhoneLink
     @ObservedObject var weather: MotoWeather
-    @AppStorage("chronos.moto.rotation") private var rotation = 0
-    @State private var showSettings = false
-    private let amber = Color(red: 0.98, green: 0.68, blue: 0.24)
-    private let teal = Color(red: 0.39, green: 0.87, blue: 0.78)
-    private var angle: Int { MotoMath.normalizedRotation(rotation) }
+    @EnvironmentObject private var appearance: ChronosAppearance
+    let onHome: () -> Void
+    let onSettings: () -> Void
+
+    private var angle: Int { MotoMath.normalizedRotation(appearance.rotation) }
     private var moving: Bool { (gps.speed ?? 0) > 3 }
+    private var locked: Bool { gps.recording || moving }
     private var reading: MotoWeather.Reading? { weather.validReading(for: gps.position) }
     private var wind: MotoMath.Wind? {
         guard let reading, let course = gps.course, let speed = gps.speed, speed >= 5 else { return nil }
@@ -22,138 +23,188 @@ struct MotoPage: View {
             let sideways = angle == 90 || angle == 270
             let width = sideways ? geometry.size.height : geometry.size.width
             let height = sideways ? geometry.size.width : geometry.size.height
-            dashboard(wide: width > height, height: height)
+            dashboard(wide: sideways, width: width, height: height)
                 .frame(width: width, height: height)
                 .rotationEffect(.degrees(Double(angle)))
                 .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
-        }
-        .sheet(isPresented: $showSettings) { settings }
+        }.background(Color.black)
     }
 
-    private func dashboard(wide: Bool, height: CGFloat) -> some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 4) {
-                Text("CHRONOS").font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundStyle(amber)
-                Spacer(minLength: 0)
-                Text(gps.quality).font(.system(size: 9, weight: .medium)).foregroundStyle(gps.goodSignal ? teal : Color.secondary)
-                    .lineLimit(1).minimumScaleFactor(0.7)
-                Button { showSettings = true } label: {
+    private func dashboard(wide: Bool, width: CGFloat, height: CGFloat) -> some View {
+        let factor = CGFloat(appearance.speedScale)
+        let mainHeight = max(36, height - (wide ? 94 : 110))
+        return VStack(spacing: 3) {
+            HStack(spacing: 3) {
+                Button(action: onHome) {
+                    Image(systemName: "square.grid.2x2").font(.system(size: 13, weight: .semibold))
+                        .frame(width: 25, height: 23)
+                }.buttonStyle(.plain).foregroundStyle(appearance.accent)
+                    .disabled(locked).accessibilityLabel("Menú principal")
+                Text("CHRONOS").font(.system(size: 9, weight: .semibold, design: .monospaced))
+                    .tracking(0.4).foregroundStyle(appearance.ink).lineLimit(1).minimumScaleFactor(0.75)
+                Spacer(minLength: 1)
+                Circle().fill(gps.goodSignal ? appearance.secondaryAccent : appearance.muted).frame(width: 5, height: 5)
+                Text(gps.quality).font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(gps.goodSignal ? appearance.secondaryAccent : appearance.muted)
+                    .lineLimit(1).minimumScaleFactor(0.65)
+                Button(action: onSettings) {
                     Image(systemName: "gearshape").font(.system(size: 13, weight: .semibold))
-                        .frame(width: 26, height: 24)
-                }.buttonStyle(.plain).accessibilityLabel("Ajustes de Moto")
-                    .disabled(gps.recording || moving)
-            }
+                        .frame(width: 25, height: 23)
+                }.buttonStyle(.plain).foregroundStyle(appearance.muted)
+                    .disabled(locked).accessibilityLabel("Ajustes")
+            }.frame(height: 23)
+
             if wide {
-                HStack(spacing: 6) {
-                    speedPanel(size: min(43, height * 0.28)).frame(maxWidth: .infinity)
-                    VStack(spacing: 5) { metrics; tripStatus }.frame(maxWidth: .infinity)
+                HStack(spacing: 5) {
+                    speedPanel(font: min(width * 0.43, mainHeight * 0.78) * factor)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    if appearance.showLean || appearance.showWind {
+                        Rectangle().fill(appearance.line).frame(width: 1).padding(.vertical, 3)
+                        VStack(spacing: 4) {
+                            if appearance.showLean { leanPanel(compact: true) }
+                            if appearance.showWind { windPanel }
+                        }.frame(width: max(56, width * 0.38))
+                    }
                 }.frame(maxHeight: .infinity)
             } else {
-                speedPanel(size: min(49, height * 0.22))
-                metrics
-                tripStatus
-            }
-            Button {
-                if gps.recording {
-                    if let trip = gps.finishTrip() {
-                        link.saveTrip(trip)
-                        gps.acknowledgeTrip(trip.id)
-                        link.syncTrips()
-                    }
-                    WKInterfaceDevice.current().play(.success)
-                } else {
-                    gps.startTrip()
-                    WKInterfaceDevice.current().play(.start)
+                speedPanel(font: min(width * 0.40, max(40, height * 0.28)) * factor)
+                    .frame(maxHeight: .infinity)
+                if appearance.showLean || appearance.showWind {
+                    HStack(spacing: 6) {
+                        if appearance.showLean { leanPanel(compact: false) }
+                        if appearance.showLean && appearance.showWind {
+                            Rectangle().fill(appearance.line).frame(width: 1).padding(.vertical, 2)
+                        }
+                        if appearance.showWind { windPanel }
+                    }.frame(height: 42)
                 }
-            } label: {
-                Label(gps.recording ? "Finalizar" : "Iniciar viaje", systemImage: gps.recording ? "stop.fill" : "play.fill")
-                    .font(.system(size: 12, weight: .semibold))
-                    .frame(maxWidth: .infinity).frame(height: 34)
-                    .foregroundStyle(gps.recording ? Color.red : amber)
-                    .background((gps.recording ? Color.red : amber).opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
-            }.buttonStyle(.plain)
-                .disabled(moving || (!gps.recording && !gps.goodSignal))
+            }
+            Rectangle().fill(appearance.line).frame(height: 1)
+            HStack(spacing: 4) {
+                footer("DIST.", metric(gps.distance / 1000, decimals: 2), "km")
+                Rectangle().fill(appearance.line).frame(width: 1).padding(.vertical, 2)
+                footer("ALT.", metric(gps.altitude), "m")
+            }.frame(height: 27)
+            HStack(spacing: 4) {
+                Circle().fill(gps.recording ? appearance.accent : appearance.muted).frame(width: 5, height: 5)
+                Text(gps.recording ? (gps.sessionPaused ? "Pausa" : "REC") : "Listo")
+                    .font(.system(size: 9, weight: .semibold)).foregroundStyle(appearance.muted)
+                Text(clockDuration(gps.recording ? gps.elapsed : 0))
+                    .font(.system(size: 10, design: .monospaced)).monospacedDigit().foregroundStyle(appearance.ink)
+                    .lineLimit(1).minimumScaleFactor(0.75)
+                Spacer(minLength: 1)
+                Button(action: toggleTrip) {
+                    Label(gps.recording ? "Finalizar" : "Iniciar", systemImage: gps.recording ? "stop.fill" : "play.fill")
+                        .font(.system(size: 11, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                        .foregroundStyle(gps.recording ? appearance.ink : appearance.accent)
+                        .padding(.horizontal, 8).frame(height: 29)
+                        .background(appearance.accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 8))
+                }.buttonStyle(.plain).disabled(moving || (!gps.recording && !gps.goodSignal))
+            }.frame(height: 30)
         }.padding(.horizontal, 3).padding(.vertical, 2)
     }
 
-    private func speedPanel(size: CGFloat) -> some View {
-        VStack(spacing: 0) {
-            Text(metric(gps.speed)).font(.system(size: size, weight: .bold, design: .rounded))
-                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
-                .foregroundStyle(.white)
-            Text("km/h").font(.system(size: 10, weight: .medium, design: .monospaced)).foregroundStyle(.secondary)
-        }.accessibilityElement(children: .combine)
-        .frame(maxWidth: .infinity)
+    private func speedPanel(font: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(metric(gps.speed))
+                .font(.system(size: max(34, font), weight: .heavy, design: .default))
+                .monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
+                .foregroundStyle(appearance.ink).frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel("Velocidad " + metric(gps.speed) + " kilómetros por hora")
+            Text("km/h").font(.system(size: 11, weight: .medium)).foregroundStyle(appearance.muted)
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var metrics: some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 4) {
-                cell("Inclin. est.", gps.lean.map { metric(abs($0)) + "° " + ($0 > 0 ? "D" : "I") } ?? "—", color: teal)
-                cell(wind == nil ? "Viento meteo." : "Viento lat. est.", wind.map { metric(abs($0.lateral)) + " " + ($0.lateral >= 0 ? "D" : "I") } ?? metric(reading?.speed), unit: "km/h", color: teal)
-            }
-            HStack(spacing: 4) {
-                cell("Distancia", metric(gps.distance / 1000, decimals: 2), unit: "km")
-                cell("Altitud", metric(gps.altitude), unit: "m")
-            }
-        }
-    }
-
-    private func cell(_ title: String, _ value: String, unit: String = "", color: Color = .white) -> some View {
+    private func leanPanel(compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(title).font(.system(size: 9, weight: .medium)).foregroundStyle(.secondary)
-                .lineLimit(1).minimumScaleFactor(0.75)
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(value).font(.system(size: 17, weight: .semibold, design: .rounded))
-                    .monospacedDigit().foregroundStyle(color).lineLimit(1).minimumScaleFactor(0.65)
-                if !unit.isEmpty { Text(unit).font(.system(size: 9)).foregroundStyle(.secondary) }
+            Text("INCL. EST.").font(.system(size: 8, weight: .semibold)).foregroundStyle(appearance.muted)
+                .lineLimit(1)
+            HStack(spacing: 2) {
+                Text(gps.lean.map { metric(abs($0)) + "° " + ($0 > 0 ? "D" : "I") } ?? "—")
+                    .font(.system(size: CGFloat(16 * appearance.scale), weight: .bold, design: .rounded))
+                    .foregroundStyle(appearance.accent).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
+                if !compact { LeanIndicator(lean: gps.lean, accent: appearance.accent, secondary: appearance.secondaryAccent, line: appearance.line).frame(width: 38, height: 22) }
+            }
+            if compact {
+                LeanIndicator(lean: gps.lean, accent: appearance.accent, secondary: appearance.secondaryAccent, line: appearance.line)
+                    .frame(height: 20)
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
-            .padding(5).background(Color(red: 0.08, green: 0.11, blue: 0.14), in: RoundedRectangle(cornerRadius: 9))
             .accessibilityElement(children: .combine)
     }
 
-    private var tripStatus: some View {
-        HStack(spacing: 4) {
-            Circle().fill(gps.recording ? Color.red : Color.gray).frame(width: 5, height: 5)
-            Text(gps.recording ? (gps.sessionPaused ? "Pausa" : "REC") : "Listo").font(.system(size: 9, weight: .semibold))
-            Spacer(minLength: 1)
-            Text(clockDuration(gps.elapsed)).font(.system(size: 10, design: .monospaced)).monospacedDigit()
-        }.foregroundStyle(gps.recording ? .white : Color.secondary)
+    private var windPanel: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(wind == nil ? "VIENTO METEO." : "VIENTO LAT. EST.")
+                .font(.system(size: 8, weight: .semibold)).foregroundStyle(appearance.muted)
+                .lineLimit(1).minimumScaleFactor(0.7)
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Image(systemName: wind.map { $0.lateral >= 0 ? "arrow.left" : "arrow.right" } ?? "wind")
+                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(appearance.secondaryAccent)
+                Text(wind.map { metric(abs($0.lateral)) } ?? metric(reading?.speed))
+                    .font(.system(size: CGFloat(17 * appearance.scale), weight: .bold, design: .rounded))
+                    .foregroundStyle(appearance.secondaryAccent).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
+                Text("km/h").font(.system(size: 8)).foregroundStyle(appearance.muted).lineLimit(1)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
     }
 
-    private var settings: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Modo Moto").font(.headline)
-                Text("Orientación de la pantalla").font(.caption)
-                Picker("Rotación", selection: $rotation) {
-                    ForEach([0, 90, 180, 270], id: \.self) { value in Text("\(value)°").tag(value) }
+    private func footer(_ label: String, _ value: String, _ unit: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 2) {
+            Text(label).font(.system(size: 8, weight: .medium)).foregroundStyle(appearance.muted)
+            Text(value).font(.system(size: CGFloat(14 * appearance.scale), weight: .semibold, design: .rounded))
+                .foregroundStyle(appearance.ink).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+            Text(unit).font(.system(size: 8)).foregroundStyle(appearance.muted)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func toggleTrip() {
+        if gps.recording {
+            if let trip = gps.finishTrip() {
+                link.saveTrip(trip)
+                gps.acknowledgeTrip(trip.id)
+                link.syncTrips()
+            }
+            WKInterfaceDevice.current().play(.success)
+        } else {
+            gps.startTrip()
+            WKInterfaceDevice.current().play(.start)
+        }
+    }
+}
+
+private struct LeanIndicator: View {
+    let lean: Double?
+    let accent: Color
+    let secondary: Color
+    let line: Color
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            ZStack {
+                Path { p in
+                    p.move(to: CGPoint(x: w * 0.1, y: h * 0.8))
+                    p.addQuadCurve(to: CGPoint(x: w * 0.9, y: h * 0.8),
+                                   control: CGPoint(x: w * 0.5, y: -h * 0.6))
+                }.stroke(accent.opacity(lean == nil ? 0.25 : 0.85), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                Path { p in
+                    p.move(to: CGPoint(x: 0, y: h * 0.7))
+                    p.addLine(to: CGPoint(x: w, y: h * 0.7))
+                }.stroke(secondary.opacity(lean == nil ? 0.25 : 0.8), style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                if let lean, lean.isFinite {
+                    ZStack {
+                        Capsule().stroke(accent, lineWidth: 1.5).frame(width: 6, height: h * 0.82)
+                        Circle().fill(accent).frame(width: 3, height: 3).offset(y: -h * 0.24)
+                    }.rotationEffect(.degrees(lean))
+                        .position(x: w / 2, y: h * 0.55)
+                } else {
+                    Circle().stroke(line, lineWidth: 1).frame(width: 4, height: 4)
+                        .position(x: w / 2, y: h * 0.7)
                 }
-                Toggle("Meteorología", isOn: Binding(get: { weather.enabled }, set: {
-                    weather.setEnabled($0)
-                    if $0 { weather.update(position: gps.position) }
-                }))
-                Text("Opcional: envía ubicación aproximada a Open-Meteo para estimar el viento y la lluvia. No es una medición local.")
-                    .font(.caption2).foregroundStyle(.secondary)
-                Text(weather.status).font(.caption2).foregroundStyle(.secondary)
-                if let accuracy = gps.speedAccuracy { Text("Precisión de velocidad: ± " + metric(accuracy, decimals: 1) + " km/h") }
-                if let reading {
-                    Text("Viento: " + metric(reading.speed) + " km/h · " + metric(reading.direction) + "°")
-                    Text("Ráfagas est.: " + metric(reading.gust) + " km/h")
-                    Text("Temperatura: " + metric(reading.temperature) + " °C")
-                    Text("Actualizado: " + reading.date.formatted(date: .omitted, time: .shortened))
-                    if let wind {
-                        Text((wind.head >= 0 ? "Frontal: " : "Posterior: ") + metric(abs(wind.head)) + " km/h")
-                        Text("Aparente est.: " + metric(wind.apparent) + " km/h")
-                    }
-                }
-                Text("Inclinación estimada por giro y GPS, no por la posición física de la moto. No usar para decidir maniobras.")
-                    .font(.caption2).foregroundStyle(.secondary)
-                Text("Registro en primer plano; configurar y consultar en reposo.")
-                    .font(.caption2).foregroundStyle(.secondary)
-                Button("Cerrar") { showSettings = false }.buttonStyle(.borderedProminent).tint(amber)
-            }.font(.caption)
-        }.padding(.horizontal, 4)
+            }
+        }.accessibilityHidden(true)
     }
 }
