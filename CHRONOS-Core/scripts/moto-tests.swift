@@ -39,6 +39,22 @@ import Foundation
         check(MotoMath.nightHour(9, start: 8, end: 11), "schedule without midnight")
         check(MotoMath.nightHour(12, start: 8, end: 8), "all-day night")
         check(!MotoMath.nightHour(25, start: 18, end: 6), "invalid hour")
-        print("Moto telemetry and appearance schedule tests passed")
+        let issuedAt = Date(timeIntervalSince1970: 2000)
+        let request = ShortcutRequest(command: .explorer, issuedAt: issuedAt)
+        check(request.isFresh(now: issuedAt.addingTimeInterval(119)), "fresh shortcut")
+        check(!request.isFresh(now: issuedAt.addingTimeInterval(121)), "stale shortcut")
+        check(!request.isFresh(now: issuedAt.addingTimeInterval(-10)), "invalid future request")
+        let encoded = try! JSONEncoder().encode(request)
+        check(try! JSONDecoder().decode(ShortcutRequest.self, from: encoded).command == .explorer, "shortcut coding")
+        for command in [ShortcutCommand.home, .moto, .explorer, .log, .environment] {
+            check(ShortcutDecision.resolve(command, recording: false, moving: false).destination == command.rawValue, "route")
+            check(ShortcutDecision.resolve(command, recording: true, moving: false).destination == "moto", "active trip protected")
+            check(ShortcutDecision.resolve(command, recording: false, moving: true).destination == nil, "moving navigation lock")
+        }
+        for command in [ShortcutCommand.night, .day] {
+            let decision = ShortcutDecision.resolve(command, recording: true, moving: true)
+            check(decision.destination == nil && decision.appearance == command.rawValue, "passive appearance only")
+        }
+        print("Telemetry, schedule and shortcut routing tests passed")
     }
 }

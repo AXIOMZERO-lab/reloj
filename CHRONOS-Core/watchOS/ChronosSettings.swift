@@ -80,6 +80,11 @@ struct ChronosSettings: View {
                 if let accuracy = gps.speedAccuracy {
                     Text("Precisión velocidad ± \(metric(accuracy, decimals: 1)) km/h").font(.caption2)
                 }
+                section("SIRI Y ATAJOS")
+                Text("En Atajos del reloj, busca CHRONOS. Asigna «Menú CHRONOS» o «Abrir Moto» al botón de acción si aparece disponible.")
+                    .font(.caption2).foregroundStyle(appearance.muted)
+                Text("Frases: «Modo Moto de CHRONOS», «Modo nocturno de CHRONOS». No modifican los registros; si hay viaje activo, se conserva Moto.")
+                    .font(.caption2).foregroundStyle(appearance.muted)
                 Button("Restablecer apariencia", role: .destructive) { confirmReset = true }
                     .font(.caption)
                     .confirmationDialog("Restablecer preferencias visuales", isPresented: $confirmReset) {

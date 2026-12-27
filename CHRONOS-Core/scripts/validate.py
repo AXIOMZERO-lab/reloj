@@ -37,4 +37,9 @@ require(w["CFBundleIdentifier"] == phone["CFBundleIdentifier"] + ".watchkitapp",
 require(w.get("CFBundleVersion") == phone.get("CFBundleVersion"), "Build version mismatch")
 require(w.get("CFBundleShortVersionString") == phone.get("CFBundleShortVersionString"), "Marketing version mismatch")
 require(not (watch / "PlugIns").exists(), "Unexpected WatchKit extension or plugin")
-print("CHRONOS Core: device IPA structure validated.")
+# Device watch bundle must contain nonempty compiled App Intents metadata.
+metadata = [x for x in watch.rglob("extract.actionsdata") if x.is_file() and x.stat().st_size > 0]
+require(bool(metadata), "Missing compiled Watch App Intents metadata")
+for item in metadata:
+    print(f"Watch App Intents: {item.relative_to(watch)} ({item.stat().st_size} bytes)")
+print("CHRONOS Access: device IPA structure and App Intents metadata validated.")

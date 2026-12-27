@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 struct ChronosShell: View {
     @EnvironmentObject private var appearance: ChronosAppearance
@@ -8,6 +9,7 @@ struct ChronosShell: View {
     @State private var selected: ChronosModule = .home
     @State private var initialized = false
     @State private var settings = false
+    @Environment(\.scenePhase) private var phase
 
     private var locked: Bool { gps.recording || (gps.speed ?? 0) > 3 }
 
@@ -30,12 +32,33 @@ struct ChronosShell: View {
         .background(Color.black)
         .tint(appearance.accent)
         .onAppear {
-            guard !initialized else { return }
-            initialized = true
-            selected = gps.recording ? .moto : appearance.launch
+            if !initialized {
+                initialized = true
+                selected = gps.recording ? .moto : appearance.launch
+            }
+            applyShortcut()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: ChronosIntentMailbox.received)) { _ in
+            applyShortcut()
+        }
+        .onChange(of: phase) { _, next in
+            if next == .active { applyShortcut() }
         }
         .sheet(isPresented: $settings) {
             ChronosSettings(gps: gps, weather: weather).environmentObject(appearance)
+        }
+    }
+
+    @MainActor private func applyShortcut() {
+        guard let request = ChronosIntentMailbox.consume() else { return }
+        let decision = ShortcutDecision.resolve(request.command, recording: gps.recording, moving: (gps.speed ?? 0) > 3)
+        if let mode = decision.appearance, let night = ChronosNight(rawValue: mode) {
+            appearance.night = night
+            appearance.refresh()
+        }
+        if let value = decision.destination, let module = ChronosModule(rawValue: value) {
+            settings = false
+            selected = module
         }
     }
 
