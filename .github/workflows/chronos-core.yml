@@ -17,19 +17,16 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-26-intel
     timeout-minutes: 25
     defaults:
       run:
         working-directory: CHRONOS-Core
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
     steps:
       - uses: actions/checkout@v4
       - name: Check toolchain
         run: |
           set -euo pipefail
-          test -d "$DEVELOPER_DIR"
           xcodebuild -version
           xcodebuild -showsdks
           if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
