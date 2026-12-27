@@ -19,3 +19,7 @@ Valida las pantallas, brújula, altímetro, recorrido y sincronización en el re
 No usar la interfaz mientras se conduce. La instalación no implica que todos los sensores estén verificados.
 
 La versión estable anterior sigue disponible en chronos-core.
+
+## Moto (candidato Fusion)
+
+Tablero compacto con rotación de 0, 90, 180 y 270 grados persistida, configuración en reposo, velocidad con precisión validada, inclinación experimental calculada con GPS y viento meteorológico opcional (Open-Meteo, desactivado inicialmente; ubicación redondeada con consentimiento). Sin dato válido se muestra una raya; la inclinación no es el ángulo real de la moto. Guarda un punto de recuperación de sesión cada cinco segundos y al pausar; sincroniza resúmenes con confirmación del iPhone. GPS en primer plano, no se garantiza captura continua. No consultar en marcha. Las pruebas de cálculos se ejecutan en CI antes de compilar; la revisión física y visual sigue pendiente. No incorpora nuevos entitlements.

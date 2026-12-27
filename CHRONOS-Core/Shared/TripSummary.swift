@@ -6,6 +6,7 @@ struct TripSummary: Codable, Identifiable, Equatable {
     let duration: TimeInterval
     let distance: Double
     let maxSpeed: Double?
+    var ascent: Double? = nil
     var averageSpeed: Double? { duration > 0 ? distance / duration * 3.6 : nil }
 }
 

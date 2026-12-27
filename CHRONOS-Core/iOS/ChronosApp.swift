@@ -48,6 +48,7 @@ struct ChronosApp: App {
                                             Text(metric(trip.averageSpeed, decimals: 1) + " km/h").monospacedDigit()
                                         }
                                     }.font(.subheadline)
+                                    if let ascent = trip.ascent { Text("Ascenso GPS estimado: " + metric(ascent) + " m").font(.caption).foregroundStyle(.secondary) }
                                 }
                                 .padding()
                                 .frame(maxWidth: .infinity, alignment: .leading)

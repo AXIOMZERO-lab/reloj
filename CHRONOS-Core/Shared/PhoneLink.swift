@@ -10,6 +10,8 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     @Published private(set) var trips: [TripSummary] = []
     @Published private(set) var syncStatus = "Sin sesiones"
     private let tripsKey = "chronos.trips.v1"
+    private let ackKey = "chronos.trips.ack.v1"
+    private var acknowledged = Set(UserDefaults.standard.stringArray(forKey: "chronos.trips.ack.v1") ?? [])
     private let session: WCSession? = WCSession.isSupported() ? .default : nil
 
     override init() {
@@ -52,7 +54,6 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         guard !trips.contains(where: { $0.id == trip.id }) else { return }
         trips.insert(trip, at: 0)
         trips.sort { $0.date > $1.date }
-        if trips.count > 100 { trips.removeLast(trips.count - 100) }
         if let data = try? JSONEncoder().encode(trips) {
             UserDefaults.standard.set(data, forKey: tripsKey)
         }
@@ -65,7 +66,12 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
             syncStatus = "Guardadas en reloj"
             return
         }
-        guard let data = try? JSONEncoder().encode(trips) else { return }
+        let pending = trips.filter { !acknowledged.contains($0.id.uuidString) }
+        guard !pending.isEmpty else { syncStatus = "Guardadas en iPhone"; return }
+        guard !session.outstandingUserInfoTransfers.contains(where: { $0.userInfo["kind"] as? String == "trips" }) else {
+            syncStatus = "Envío en cola"; return
+        }
+        guard let data = try? JSONEncoder().encode(Array(pending.prefix(20))) else { return }
         session.transferUserInfo(["kind": "trips", "data": data])
         syncStatus = "Envío en cola"
     }
@@ -79,13 +85,29 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         onMain {
             incoming.forEach { self.saveTrip($0) }
             self.syncStatus = "Sesiones recibidas"
+            let ids = incoming.map { $0.id.uuidString }
+            if session.activationState == .activated { session.transferUserInfo(["kind": "tripAck", "ids": ids]) }
+        }
+        #else
+        guard userInfo["kind"] as? String == "tripAck", let ids = userInfo["ids"] as? [String] else { return }
+        onMain {
+            self.acknowledged.formUnion(ids)
+            UserDefaults.standard.set(Array(self.acknowledged), forKey: self.ackKey)
+            self.syncTrips()
         }
         #endif
     }
 
     func session(_ session: WCSession, didFinish userInfoTransfer: WCSessionUserInfoTransfer, error: Error?) {
         #if os(watchOS)
-        onMain { self.syncStatus = error == nil ? "Transferencia completada" : "Error de envío; vuelve a sincronizar" }
+        onMain {
+            if error != nil { self.syncStatus = "Error de envío; vuelve a sincronizar" }
+            else if let data = userInfoTransfer.userInfo["data"] as? Data,
+                    let sent = try? JSONDecoder().decode([TripSummary].self, from: data),
+                    sent.allSatisfy({ self.acknowledged.contains($0.id.uuidString) }) {
+                self.syncTrips()
+            } else { self.syncStatus = "Enviado; esperando confirmación" }
+        }
         #endif
     }
 
@@ -108,6 +130,9 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
             onMain { self.status = error.localizedDescription }
         } else {
             updateStatus(session)
+            #if os(watchOS)
+            onMain { self.syncTrips() }
+            #endif
         }
     }
 

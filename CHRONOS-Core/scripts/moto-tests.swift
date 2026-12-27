@@ -1,0 +1,37 @@
+import Foundation
+
+@main struct MotoTests {
+    static func check(_ condition: @autoclosure () -> Bool, _ label: String) {
+        if !condition() { fatalError("FAIL: " + label) }
+    }
+    static func near(_ a: Double, _ b: Double) -> Bool { abs(a-b) < 0.001 }
+    static func main() {
+        check(near(MotoMath.signedAngle(1-359),2), "cross north right")
+        check(near(MotoMath.signedAngle(359-1),-2), "cross north left")
+        let head = MotoMath.wind(speed: 20, from: 0, course: 0, vehicleSpeed: 60)!
+        check(near(head.head,20) && near(head.apparent,80), "headwind")
+        let tail = MotoMath.wind(speed: 20, from: 180, course: 0, vehicleSpeed: 60)!
+        check(near(tail.head,-20) && near(tail.apparent,40), "tailwind")
+        let cross = MotoMath.wind(speed: 20, from: 90, course: 0, vehicleSpeed: 60)!
+        check(near(cross.lateral,20) && near(cross.apparent,hypot(60,20)), "crosswind")
+        let left = MotoMath.wind(speed: 20, from: 270, course: 0, vehicleSpeed: 60)!
+        check(near(left.lateral,-20), "wind from left")
+        check(MotoMath.wind(speed: -1, from: 0, course: 0, vehicleSpeed: 50) == nil, "invalid wind")
+        check(MotoMath.wind(speed: 0, from: 0, course: 0, vehicleSpeed: 60)?.apparent == 60, "calm")
+        check(MotoMath.estimatedLean(speed: 12, previousCourse: 355, course: 5, dt: 2, courseAccuracy: 2, speedAccuracy: 1, previousSpeed: 12)! > 0, "right lean")
+        check(MotoMath.estimatedLean(speed: 12, previousCourse: 5, course: 355, dt: 2, courseAccuracy: 2, speedAccuracy: 1, previousSpeed: 12)! < 0, "left lean")
+        check(MotoMath.estimatedLean(speed: 12, previousCourse: 0, course: 2, dt: 2, courseAccuracy: 5, speedAccuracy: 1, previousSpeed: 12) == nil, "unresolved turn")
+        check(MotoMath.estimatedLean(speed: 2, previousCourse: 0, course: 15, dt: 1, courseAccuracy: 2, speedAccuracy: 1, previousSpeed: 2) == nil, "low speed")
+        check(MotoMath.estimatedLean(speed: 12, previousCourse: 0, course: 15, dt: 10, courseAccuracy: 2, speedAccuracy: 1, previousSpeed: 12) == nil, "GPS gap")
+        check(MotoMath.normalizedRotation(270) == 270 && MotoMath.normalizedRotation(45) == 0, "rotation")
+        let date = Date(timeIntervalSince1970: 1000)
+        check(MotoMath.fresh(date, now: date.addingTimeInterval(5), limit: 10), "fresh")
+        check(!MotoMath.fresh(date, now: date.addingTimeInterval(11), limit: 10), "stale")
+        let historical = """
+        {"id":"779B96F2-D9D0-42F5-BB3D-60EFEEA5D628","date":0,"duration":60,"distance":100,"maxSpeed":15}
+        """
+        let old = try! JSONDecoder().decode(TripSummary.self, from: Data(historical.utf8))
+        check(old.ascent == nil && near(old.averageSpeed!, 6), "historical data compatibility")
+        print("Moto telemetry tests passed")
+    }
+}

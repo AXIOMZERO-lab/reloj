@@ -9,21 +9,29 @@ private let panel = Color(red: 0.08, green: 0.11, blue: 0.14)
 struct ChronosWatchApp: App {
     @StateObject private var gps = GPS()
     @StateObject private var link = PhoneLink()
+    @StateObject private var weather = MotoWeather()
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
             TabView {
-                MobilityPage(gps: gps, link: link)
+                MotoPage(gps: gps, link: link, weather: weather)
                 ExplorerPage(gps: gps)
                 LogPage(gps: gps, link: link)
             }
             .tabViewStyle(.page(indexDisplayMode: .automatic))
             .preferredColorScheme(.dark)
-            .onAppear { if phase == .active { gps.begin() } }
-            .onDisappear { gps.end() }
+            .onAppear {
+                if let trip = gps.pendingTrip { link.saveTrip(trip); gps.acknowledgeTrip(trip.id) }
+                if phase == .active { gps.begin(); link.syncTrips() }
+            }
+            .onDisappear { gps.end(); weather.cancel() }
+            .onReceive(gps.$position) { position in
+                if phase == .active { weather.update(position: position) }
+            }
             .onChange(of: phase) { _, next in
-                if next == .active { gps.begin() } else { gps.end() }
+                if next == .active { gps.begin(); link.syncTrips() }
+                else { gps.end(); weather.cancel() }
             }
         }
     }
@@ -60,78 +68,6 @@ private struct MetricCell: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(7)
         .background(panel, in: RoundedRectangle(cornerRadius: 10))
-    }
-}
-
-private struct SpeedDial: View {
-    let value: Double?
-    var body: some View {
-        ZStack {
-            Circle().trim(from: 0, to: 0.75)
-                .stroke(Color.white.opacity(0.10), style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                .rotationEffect(.degrees(135))
-            Circle().trim(from: 0, to: 0.75 * min(1, max(0, (value ?? 0) / 160)))
-                .stroke(amber, style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                .rotationEffect(.degrees(135))
-            ForEach(0..<25, id: \.self) { index in
-                Capsule().fill(index.isMultiple(of: 6) ? amber.opacity(0.8) : Color.gray.opacity(0.45))
-                    .frame(width: index.isMultiple(of: 6) ? 2 : 1, height: index.isMultiple(of: 6) ? 7 : 4)
-                    .offset(y: -49).rotationEffect(.degrees(-135 + Double(index) * 11.25))
-            }
-            VStack(spacing: 0) {
-                Text(metric(value)).font(.system(size: 43, weight: .bold, design: .rounded))
-                    .monospacedDigit().lineLimit(1).minimumScaleFactor(0.45)
-                Text("km/h").font(.system(size: 11, weight: .medium, design: .monospaced))
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .frame(width: 116, height: 116)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Velocidad")
-        .accessibilityValue(value.map { "\(Int($0)) kilómetros por hora" } ?? "Sin lectura")
-    }
-}
-
-private struct MobilityPage: View {
-    @ObservedObject var gps: GPS
-    @ObservedObject var link: PhoneLink
-    var body: some View {
-        ScrollView {
-            VStack(spacing: 5) {
-                Header(subtitle: "Mobility", color: amber)
-                SpeedDial(value: gps.speed)
-                HStack(spacing: 4) {
-                    Circle().fill(gps.accuracy != nil ? teal : Color.gray).frame(width: 6, height: 6)
-                    Text(gps.accuracy.map { "GPS ±\(Int($0)) m" } ?? gps.permission)
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundStyle(gps.accuracy != nil ? teal : Color.secondary)
-                    Spacer(minLength: 0)
-                    if gps.recording { Text("REC").font(.system(size: 10, weight: .bold, design: .monospaced)).foregroundStyle(.red) }
-                }
-                HStack(spacing: 5) {
-                    MetricCell(title: "Distancia", value: metric(gps.distance / 1000, decimals: 2), unit: "km")
-                    MetricCell(title: "Altitud", value: metric(gps.altitude), unit: "m")
-                }
-                Button {
-                    if gps.recording {
-                        if let trip = gps.finishTrip() { link.saveTrip(trip); link.syncTrips() }
-                        WKInterfaceDevice.current().play(.success)
-                    } else {
-                        gps.startTrip()
-                        WKInterfaceDevice.current().play(.start)
-                    }
-                } label: {
-                    Label(gps.recording ? "Finalizar sesión" : "Iniciar sesión", systemImage: gps.recording ? "stop.fill" : "play.fill")
-                        .font(.system(size: 12, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                }
-                .tint(gps.recording ? .red : amber)
-                .buttonStyle(.bordered)
-                if gps.recording {
-                    Text(clockDuration(gps.elapsed)).font(.system(size: 11, design: .monospaced))
-                }
-            }
-        }
     }
 }
 
@@ -179,7 +115,7 @@ private struct ExplorerPage: View {
                     .font(.system(size: 24, weight: .semibold, design: .monospaced))
                 Text(gps.directionLabel).font(.caption2).foregroundStyle(.secondary)
                 HStack(spacing: 5) {
-                    MetricCell(title: "Altitud", value: metric(gps.altitude), unit: "m")
+                    MetricCell(title: gps.altitudeSource, value: metric(gps.altitude), unit: "m")
                     MetricCell(title: "Presión", value: metric(gps.pressure), unit: "hPa")
                 }
                 if let position = gps.position {
@@ -216,7 +152,7 @@ private struct LogPage: View {
             VStack(alignment: .leading, spacing: 8) {
                 Header(subtitle: "Bitácora", color: amber)
                 if gps.recording {
-                    Text("Sesión activa").font(.caption).foregroundStyle(.red)
+                    Text(gps.sessionPaused ? "Sesión pausada" : "Sesión activa").font(.caption).foregroundStyle(.red)
                     Text(clockDuration(gps.elapsed)).font(.system(.title3, design: .monospaced))
                 }
                 if let trip = link.trips.first {
@@ -227,6 +163,7 @@ private struct LogPage: View {
                         MetricCell(title: "Máxima", value: metric(trip.maxSpeed), unit: "km/h")
                     }
                     Text("Duración: " + clockDuration(trip.duration)).font(.caption2)
+                    if let ascent = trip.ascent { Text("Ascenso GPS estimado: " + metric(ascent) + " m").font(.caption2) }
                     Button("Sincronizar sesiones") { link.syncTrips() }.font(.caption2)
                     Text(link.syncStatus).font(.caption2).foregroundStyle(.secondary)
                 } else { Text("Sin sesiones guardadas").font(.caption2).foregroundStyle(.secondary) }

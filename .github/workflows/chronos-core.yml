@@ -32,6 +32,11 @@ jobs:
           export HOMEBREW_NO_AUTO_UPDATE=1
           if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
           xcodegen --version
+      - name: Test telemetry calculations
+        run: |
+          set -euo pipefail
+          swiftc Shared/MotoMath.swift Shared/TripSummary.swift scripts/moto-tests.swift -o /tmp/chronos-moto-tests
+          /tmp/chronos-moto-tests
       - name: Generate project
         run: xcodegen generate
       - name: Compile device app and Watch companion
@@ -50,6 +55,7 @@ jobs:
           python3 scripts/validate.py dist/Payload/CHRONOS.app
           (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload CHRONOS-Fusion-1.1-unsigned.ipa)
           unzip -t dist/CHRONOS-Fusion-1.1-unsigned.ipa
+          shasum -a 256 dist/CHRONOS-Fusion-1.1-unsigned.ipa
       - uses: actions/upload-artifact@v4
         with:
           name: CHRONOS-Fusion-1.1-unsigned
