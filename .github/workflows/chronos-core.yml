@@ -1,8 +1,8 @@
-name: Build CHRONOS Core
+name: Build CHRONOS Fusion
 on:
   workflow_dispatch:
   push:
-    branches: [chronos-core]
+    branches: [chronos-fusion]
     paths:
       - CHRONOS-Core/project.yml
       - 'CHRONOS-Core/iOS/**'
@@ -29,6 +29,7 @@ jobs:
           set -euo pipefail
           xcodebuild -version
           xcodebuild -showsdks
+          export HOMEBREW_NO_AUTO_UPDATE=1
           if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
           xcodegen --version
       - name: Generate project
@@ -47,11 +48,11 @@ jobs:
           mkdir -p dist/Payload
           ditto build/Build/Products/Release-iphoneos/CHRONOS.app dist/Payload/CHRONOS.app
           python3 scripts/validate.py dist/Payload/CHRONOS.app
-          (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload CHRONOS-unsigned.ipa)
-          unzip -t dist/CHRONOS-unsigned.ipa
+          (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload CHRONOS-Fusion-1.1-unsigned.ipa)
+          unzip -t dist/CHRONOS-Fusion-1.1-unsigned.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: CHRONOS-unsigned
-          path: CHRONOS-Core/dist/CHRONOS-unsigned.ipa
+          name: CHRONOS-Fusion-1.1-unsigned
+          path: CHRONOS-Core/dist/CHRONOS-Fusion-1.1-unsigned.ipa
           if-no-files-found: error
           retention-days: 7

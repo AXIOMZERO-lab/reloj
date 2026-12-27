@@ -7,10 +7,14 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     @Published private(set) var reachable = false
     @Published private(set) var lastReply = "Sin respuesta"
     @Published private(set) var log: [String] = []
+    @Published private(set) var trips: [TripSummary] = []
+    @Published private(set) var syncStatus = "Sin sesiones"
+    private let tripsKey = "chronos.trips.v1"
     private let session: WCSession? = WCSession.isSupported() ? .default : nil
 
     override init() {
         super.init()
+        if let data = UserDefaults.standard.data(forKey: tripsKey), let saved = try? JSONDecoder().decode([TripSummary].self, from: data) { trips = saved }
         guard let session else {
             status = "WatchConnectivity no disponible"
             return
@@ -42,6 +46,47 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
                 #endif
             }
         }
+    }
+
+    func saveTrip(_ trip: TripSummary) {
+        guard !trips.contains(where: { $0.id == trip.id }) else { return }
+        trips.insert(trip, at: 0)
+        trips.sort { $0.date > $1.date }
+        if trips.count > 100 { trips.removeLast(trips.count - 100) }
+        if let data = try? JSONEncoder().encode(trips) {
+            UserDefaults.standard.set(data, forKey: tripsKey)
+        }
+    }
+
+    #if os(watchOS)
+    func syncTrips() {
+        guard !trips.isEmpty else { syncStatus = "Sin sesiones"; return }
+        guard let session, session.activationState == .activated else {
+            syncStatus = "Guardadas en reloj"
+            return
+        }
+        guard let data = try? JSONEncoder().encode(trips) else { return }
+        session.transferUserInfo(["kind": "trips", "data": data])
+        syncStatus = "Envío en cola"
+    }
+    #endif
+
+    func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+        #if os(iOS)
+        guard userInfo["kind"] as? String == "trips",
+              let data = userInfo["data"] as? Data,
+              let incoming = try? JSONDecoder().decode([TripSummary].self, from: data) else { return }
+        onMain {
+            incoming.forEach { self.saveTrip($0) }
+            self.syncStatus = "Sesiones recibidas"
+        }
+        #endif
+    }
+
+    func session(_ session: WCSession, didFinish userInfoTransfer: WCSessionUserInfoTransfer, error: Error?) {
+        #if os(watchOS)
+        onMain { self.syncStatus = error == nil ? "Transferencia completada" : "Error de envío; vuelve a sincronizar" }
+        #endif
     }
 
     func ping() {

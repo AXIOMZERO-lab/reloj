@@ -1,38 +1,21 @@
-# CHRONOS Core 1.0 — Fase 1
+# CHRONOS Fusion 1.1
 
-Prueba nativa de instalación iOS + watchOS. No requiere HealthKit, App Groups,
-WidgetKit ni una extensión WatchKit. El código usa SwiftUI, CoreLocation y
-WatchConnectivity.
+Evolución de CHRONOS Core 1.0, preservada en la rama chronos-core. Dos targets,
+mismos identificadores y ningún permiso HealthKit, App Groups o WidgetKit.
 
-## Compilar desde Windows
+- Mobility: velocidad GPS, precisión, distancia y altitud. Sesiones con tiempo activo y máxima.
+- Explorer: rumbo de brújula o GPS, altitud, presión en hPa, coordenadas y un punto de referencia local.
+- Bitácora: resúmenes locales y transferencia de sesiones al iPhone con WatchConnectivity.
+- Sincronización diferida y deduplicación por UUID. El botón Ping sigue disponible.
 
-1. Crea un repositorio privado vacío en GitHub y coloca todos estos archivos en
-   su raíz, incluida la carpeta oculta .github. No subas credenciales.
-2. Ve a Actions > Build CHRONOS Core. Si no arrancó por el push, pulsa Run workflow.
-3. Cuando finalice correctamente, descarga el artefacto CHRONOS-unsigned y extrae
-   CHRONOS-unsigned.ipa.
+La sesión GPS solo cuenta intervalos en primer plano. Se pausa al pasar a segundo plano.
+No se guardan trazas GPX ni se transmiten coordenadas. El punto de referencia queda en el reloj.
+Los sensores se detienen al salir de la aplicación. Los guiones indican datos no disponibles.
 
-Se usa macos-15 con Xcode 16.4 (SDK anterior a la incidencia de embebido de
-Xcode 26), deployment target iOS 17 y watchOS 10. Esto no confirma compatibilidad
-de instalación con versiones posteriores de los sistemas ni firma gratuita.
-El proyecto se genera en CI por XcodeGen; no se guarda un .xcodeproj.
-La compilación falla si el producto no incluye Watch/CHRONOSWatch.app o faltan
-los binarios y metadatos esperados. No se modifica el paquete para ocultar fallos.
+Compila con GitHub Actions en macos-26-intel y el mismo XcodeGen que Core.
+Descarga el artefacto CHRONOS-Fusion-1.1-unsigned, extrae el IPA y usa WatchBridge
+con el mismo Apple ID y certificado válido, evitando revocaciones innecesarias.
+Valida las pantallas, brújula, altímetro, recorrido y sincronización en el reloj.
+No usar la interfaz mientras se conduce. La instalación no implica que todos los sensores estén verificados.
 
-## Prueba física
-
-Usar el IPA sin firmar en Sideloadly 0.80 con Anisette Local y Apple ID Sideload.
-No se requiere una cuenta de pago para intentar la prueba, aunque el soporte
-gratuito de watchOS en Sideloadly no está confirmado. No revocar certificados
-sin revisar el impacto. No compartir contraseñas, 2FA, identificadores, registros
-de emparejamiento o logs sin anonimizar.
-
-La prueba se considera superada solo si las dos apps abren en sus dispositivos,
-se observa el permiso GPS y el ping del reloj recibe Pong del teléfono
-(cuando WCSession.isReachable sea verdadero). El GPS funciona en primer plano,
-no como seguimiento continuo en segundo plano. Haz las pruebas detenido, no
-manejando.
-
-Si falla, conservar el error exacto y señalar si fue en CI, autenticación,
-aprovisionamiento, instalación iPhone, instalación Watch o inicio de la app.
-No repetir una operación fallida indiscriminadamente.
+La versión estable anterior sigue disponible en chronos-core.
