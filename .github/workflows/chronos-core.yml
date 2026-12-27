@@ -1,0 +1,60 @@
+name: Build CHRONOS Core
+on:
+  workflow_dispatch:
+  push:
+    branches: [chronos-core]
+    paths:
+      - CHRONOS-Core/project.yml
+      - 'CHRONOS-Core/iOS/**'
+      - 'CHRONOS-Core/watchOS/**'
+      - 'CHRONOS-Core/Shared/**'
+      - 'CHRONOS-Core/scripts/**'
+      - '.github/workflows/chronos-core.yml'
+permissions:
+  contents: read
+concurrency:
+  group: chronos-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: CHRONOS-Core
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check toolchain
+        run: |
+          set -euo pipefail
+          test -d "$DEVELOPER_DIR"
+          xcodebuild -version
+          xcodebuild -showsdks
+          if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
+          xcodegen --version
+      - name: Generate project
+        run: xcodegen generate
+      - name: Compile device app and Watch companion
+        run: |
+          set -euo pipefail
+          xcodebuild -project CHRONOS.xcodeproj -scheme CHRONOS \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build
+      - name: Validate and package unsigned IPA
+        run: |
+          set -euo pipefail
+          mkdir -p dist/Payload
+          ditto build/Build/Products/Release-iphoneos/CHRONOS.app dist/Payload/CHRONOS.app
+          python3 scripts/validate.py dist/Payload/CHRONOS.app
+          (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload CHRONOS-unsigned.ipa)
+          unzip -t dist/CHRONOS-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CHRONOS-unsigned
+          path: CHRONOS-Core/dist/CHRONOS-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7

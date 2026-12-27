@@ -1,0 +1,58 @@
+name: CHRONOS
+options:
+  minimumXcodeGenVersion: 2.44.0
+  deploymentTarget:
+    iOS: "17.0"
+    watchOS: "10.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+targets:
+  CHRONOS:
+    type: application
+    platform: iOS
+    sources: [iOS, Shared]
+    info:
+      path: Generated/iOS-Info.plist
+      properties:
+        CFBundleDisplayName: CHRONOS
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.chronos.app
+        TARGETED_DEVICE_FAMILY: "1"
+        SUPPORTS_MACCATALYST: NO
+    dependencies:
+      - target: CHRONOSWatch
+        embed: true
+  CHRONOSWatch:
+    type: application
+    platform: watchOS
+    sources: [watchOS, Shared]
+    info:
+      path: Generated/watchOS-Info.plist
+      properties:
+        CFBundleDisplayName: CHRONOS
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: com.chronos.app
+        WKWatchOnly: false
+        WKRunsIndependentlyOfCompanionApp: false
+        NSLocationWhenInUseUsageDescription: CHRONOS utiliza tu ubicación para medir la velocidad GPS mientras la aplicación está abierta.
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.chronos.app.watchkitapp
+        TARGETED_DEVICE_FAMILY: "4"
+schemes:
+  CHRONOS:
+    build:
+      targets:
+        CHRONOS: all
+    run:
+      config: Debug
+    archive:
+      config: Release

@@ -1,0 +1,40 @@
+"""Validate device binaries and bundle relationships before delivering the IPA."""
+import pathlib
+import plistlib
+import subprocess
+import sys
+
+root = pathlib.Path(sys.argv[1])
+watch = root / "Watch" / "CHRONOSWatch.app"
+
+def require(condition, explanation):
+    if not condition:
+        raise SystemExit("ERROR: " + explanation)
+
+def inspect(bundle, expected_platform, expected_arch):
+    require(bundle.is_dir(), f"Missing app: {bundle}")
+    with (bundle / "Info.plist").open("rb") as f:
+        info = plistlib.load(f)
+    exe = bundle / info["CFBundleExecutable"]
+    require(exe.is_file(), f"Missing executable: {exe}")
+    arch = subprocess.check_output(["xcrun", "lipo", "-archs", str(exe)], text=True).split()
+    require(any(x in arch for x in expected_arch), f"Invalid architecture {arch}: {exe}")
+    details = subprocess.check_output(["xcrun", "vtool", "-show-build", str(exe)], text=True)
+    require(expected_platform in info.get("CFBundleSupportedPlatforms", []),
+            f"Wrong platform (plist): {info.get('CFBundleSupportedPlatforms')}")
+    require(("WATCHOS" if expected_platform == "WatchOS" else "IOS") in details.upper(),
+            f"Wrong Mach-O platform: {exe}")
+    require("SIMULATOR" not in details.upper(), f"Simulator binary: {exe}")
+    require(not (bundle / "embedded.mobileprovision").exists(), f"Unexpected provisioning profile: {bundle}")
+    print(f"{bundle.name}: {info['CFBundleIdentifier']} {arch}")
+    return info
+
+phone = inspect(root, "iPhoneOS", ["arm64"])
+w = inspect(watch, "WatchOS", ["arm64_32", "arm64"])
+require(w.get("WKApplication") is True, "Missing WKApplication")
+require(w.get("WKCompanionAppBundleIdentifier") == phone["CFBundleIdentifier"], "Companion ID mismatch")
+require(w["CFBundleIdentifier"] == phone["CFBundleIdentifier"] + ".watchkitapp", "Watch bundle ID mismatch")
+require(w.get("CFBundleVersion") == phone.get("CFBundleVersion"), "Build version mismatch")
+require(w.get("CFBundleShortVersionString") == phone.get("CFBundleShortVersionString"), "Marketing version mismatch")
+require(not (watch / "PlugIns").exists(), "Unexpected WatchKit extension or plugin")
+print("CHRONOS Core: device IPA structure validated.")
