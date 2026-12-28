@@ -7,7 +7,17 @@ struct TripSummary: Codable, Identifiable, Equatable {
     let distance: Double
     let maxSpeed: Double?
     var ascent: Double? = nil
-    var averageSpeed: Double? { duration > 0 ? distance / duration * 3.6 : nil }
+    var telemetry: RideTelemetry? = nil
+    var wallDuration: Double? = nil
+    var averageSpeed: Double? {
+        if let telemetry { return telemetry.averageSpeed }
+        return duration > 0 ? distance / duration * 3.6 : nil
+    }
+    var averageLean: Double? { telemetry?.averageLean }
+    var speedCoverage: Double? {
+        guard let telemetry, let total = wallDuration ?? (duration > 0 ? duration : nil), total > 0 else { return nil }
+        return min(1, max(0, telemetry.speedSeconds / total))
+    }
 }
 
 func metric(_ value: Double?, decimals: Int = 0) -> String {

@@ -27,7 +27,8 @@ struct ChronosWatchApp: App {
             }
             .onChange(of: phase) { _, next in
                 if next == .active { gps.begin(); link.syncTrips(); appearance.refresh() }
-                else { gps.end(); weather.cancel() }
+                else if next == .background { gps.end(); weather.cancel() }
+                else { weather.cancel() }
             }
         }
     }
@@ -139,18 +140,41 @@ struct LogPage: View {
                     Text(gps.sessionPaused ? "Sesión pausada" : "Sesión activa").font(.caption).foregroundStyle(appearance.accent)
                     Text(clockDuration(gps.elapsed)).font(.system(.title3, design: .monospaced))
                 }
-                if let trip = link.trips.first {
-                    Text(trip.date.formatted(date: .abbreviated, time: .shortened))
-                        .font(.caption2).foregroundStyle(appearance.muted)
-                    HStack(spacing: 5) {
-                        MetricCell(title: "Distancia", value: metric(trip.distance / 1000, decimals: 2), unit: "km")
-                        MetricCell(title: "Máxima", value: metric(trip.maxSpeed), unit: "km/h")
-                    }
-                    Text("Duración: " + clockDuration(trip.duration)).font(.caption2)
-                    if let ascent = trip.ascent { Text("Ascenso GPS estimado: " + metric(ascent) + " m").font(.caption2) }
+                if link.trips.isEmpty {
+                    Text("Sin sesiones guardadas").font(.caption2).foregroundStyle(appearance.muted)
+                } else {
                     Button("Sincronizar sesiones") { link.syncTrips() }.font(.caption2)
                     Text(link.syncStatus).font(.caption2).foregroundStyle(appearance.muted)
-                } else { Text("Sin sesiones guardadas").font(.caption2).foregroundStyle(appearance.muted) }
+                    LazyVStack(alignment: .leading, spacing: 12) {
+                        ForEach(link.trips) { trip in
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(trip.date.formatted(date: .abbreviated, time: .shortened))
+                                    .font(.caption2).foregroundStyle(appearance.muted)
+                                HStack(spacing: 5) {
+                                    MetricCell(title: "Distancia", value: metric(trip.distance / 1000, decimals: 2), unit: "km")
+                                    MetricCell(title: "Máxima GPS", value: metric(trip.maxSpeed), unit: "km/h")
+                                }
+                                HStack(spacing: 5) {
+                                    MetricCell(title: "Media", value: metric(trip.averageSpeed, decimals: 1), unit: "km/h")
+                                    MetricCell(title: "Incl. giros est.", value: metric(trip.averageLean, decimals: 1), unit: "°")
+                                }
+                                Text("Tiempo total: " + clockDuration(trip.wallDuration ?? trip.duration)).font(.caption2)
+                                if let ascent = trip.ascent { Text("Ascenso GPS estimado: " + metric(ascent) + " m").font(.caption2) }
+                                if let coverage = trip.speedCoverage {
+                                    Text("Cobertura velocidad: " + metric(coverage * 100) + " %")
+                                        .font(.caption2).foregroundStyle(coverage >= 0.8 ? appearance.secondaryAccent : appearance.muted)
+                                } else {
+                                    Text("Cobertura no disponible").font(.caption2).foregroundStyle(appearance.muted)
+                                }
+                                if let stats = trip.telemetry {
+                                    Text("Inclinación estimada en giros válidos: " + clockDuration(stats.leanSeconds))
+                                        .font(.caption2).foregroundStyle(appearance.muted)
+                                }
+                            }
+                            Divider()
+                        }
+                    }
+                }
                 Divider()
                 HStack {
                     Circle().fill(link.reachable ? appearance.secondaryAccent : appearance.muted).frame(width: 6, height: 6)
@@ -159,7 +183,7 @@ struct LogPage: View {
                 Button("Ping iPhone") { link.ping() }
                     .disabled(!link.reachable).font(.caption2)
                 Text(link.lastReply).font(.caption2).foregroundStyle(appearance.muted)
-                Text("Registro GPS en primer plano; se pausa cuando el reloj suspende la app.")
+                Text("Registro GPS solicitado en segundo plano durante el viaje. La cobertura indica los intervalos realmente medidos.")
                     .font(.system(size: 10)).foregroundStyle(appearance.muted)
             }
         }

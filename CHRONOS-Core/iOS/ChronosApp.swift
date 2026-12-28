@@ -13,7 +13,7 @@ struct ChronosApp: App {
                         HStack(spacing: 15) {
                             Image(systemName: "applewatch").font(.system(size: 34)).foregroundStyle(amber)
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("Fusion").font(.title2.bold())
+                                Text("CHRONOS").font(.title2.bold())
                                 Text(link.status).font(.subheadline).foregroundStyle(link.reachable ? Color.green : Color.secondary)
                             }
                             Spacer()
@@ -34,21 +34,43 @@ struct ChronosApp: App {
                                         .monospacedDigit().foregroundStyle(amber)
                                     HStack {
                                         VStack(alignment: .leading) {
-                                            Text("TIEMPO ACTIVO").font(.caption2).foregroundStyle(.secondary)
-                                            Text(clockDuration(trip.duration)).monospacedDigit()
+                                            Text("TIEMPO TOTAL").font(.caption2).foregroundStyle(.secondary)
+                                            Text(clockDuration(trip.wallDuration ?? trip.duration)).monospacedDigit()
                                         }
                                         Spacer()
                                         VStack(alignment: .leading) {
-                                            Text("MÁXIMA").font(.caption2).foregroundStyle(.secondary)
+                                            Text("MÁXIMA GPS").font(.caption2).foregroundStyle(.secondary)
                                             Text(metric(trip.maxSpeed) + " km/h").monospacedDigit()
                                         }
                                         Spacer()
                                         VStack(alignment: .leading) {
-                                            Text("MEDIA").font(.caption2).foregroundStyle(.secondary)
+                                            Text("MEDIA GPS").font(.caption2).foregroundStyle(.secondary)
                                             Text(metric(trip.averageSpeed, decimals: 1) + " km/h").monospacedDigit()
                                         }
                                     }.font(.subheadline)
                                     if let ascent = trip.ascent { Text("Ascenso GPS estimado: " + metric(ascent) + " m").font(.caption).foregroundStyle(.secondary) }
+                                    HStack {
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text("INCLINACIÓN EST. EN GIROS").font(.caption2).foregroundStyle(.secondary)
+                                            Text(metric(trip.averageLean, decimals: 1) + "°").font(.title3.bold()).monospacedDigit()
+                                        }
+                                        Spacer()
+                                        if let coverage = trip.speedCoverage {
+                                            VStack(alignment: .trailing, spacing: 3) {
+                                                Text("COBERTURA GPS").font(.caption2).foregroundStyle(.secondary)
+                                                Text(metric(coverage * 100) + " %").font(.title3.bold()).monospacedDigit()
+                                            }
+                                        }
+                                    }
+                                    if let stats = trip.telemetry {
+                                        Text("Velocidad medida: " + clockDuration(stats.speedSeconds) + " · Inclinación estimada: " + clockDuration(stats.leanSeconds))
+                                            .font(.caption).foregroundStyle(.secondary)
+                                        if let coverage = trip.speedCoverage, coverage < 0.8 {
+                                            Text("Registro parcial: los intervalos sin señal no se estimaron.").font(.caption).foregroundStyle(.orange)
+                                        }
+                                    } else {
+                                        Text("Recorrido histórico sin indicador de cobertura.").font(.caption).foregroundStyle(.secondary)
+                                    }
                                 }
                                 .padding()
                                 .frame(maxWidth: .infinity, alignment: .leading)

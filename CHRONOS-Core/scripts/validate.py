@@ -32,6 +32,7 @@ def inspect(bundle, expected_platform, expected_arch):
 phone = inspect(root, "iPhoneOS", ["arm64"])
 w = inspect(watch, "WatchOS", ["arm64_32", "arm64"])
 require(w.get("WKApplication") is True, "Missing WKApplication")
+require("location" in w.get("UIBackgroundModes", []), "Missing Watch background location mode")
 require(w.get("WKCompanionAppBundleIdentifier") == phone["CFBundleIdentifier"], "Companion ID mismatch")
 require(w["CFBundleIdentifier"] == phone["CFBundleIdentifier"] + ".watchkitapp", "Watch bundle ID mismatch")
 require(w.get("CFBundleVersion") == phone.get("CFBundleVersion"), "Build version mismatch")

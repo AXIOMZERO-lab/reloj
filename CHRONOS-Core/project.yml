@@ -8,8 +8,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.3"
-    CURRENT_PROJECT_VERSION: "4"
+    MARKETING_VERSION: "1.4"
+    CURRENT_PROJECT_VERSION: "5"
     CODE_SIGN_STYLE: Automatic
 targets:
   CHRONOS:
@@ -40,10 +40,12 @@ targets:
       properties:
         CFBundleDisplayName: CHRONOS
         WKApplication: true
+        UIBackgroundModes:
+          - location
         WKCompanionAppBundleIdentifier: com.chronos.app
         WKWatchOnly: false
         WKRunsIndependentlyOfCompanionApp: false
-        NSLocationWhenInUseUsageDescription: CHRONOS utiliza la ubicación para velocidad, distancia y puntos de referencia mientras la aplicación está abierta.
+        NSLocationWhenInUseUsageDescription: CHRONOS utiliza la ubicación para medir velocidad, distancia y puntos de referencia; durante un viaje iniciado por ti puede registrar ubicación en segundo plano.
         NSMotionUsageDescription: CHRONOS usa el altímetro para mostrar la elevación y la presión atmosférica.
     settings:
       base:

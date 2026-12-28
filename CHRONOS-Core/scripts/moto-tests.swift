@@ -55,6 +55,27 @@ import Foundation
             let decision = ShortcutDecision.resolve(command, recording: true, moving: true)
             check(decision.destination == nil && decision.appearance == command.rawValue, "passive appearance only")
         }
-        print("Telemetry, schedule and shortcut routing tests passed")
+        let goodSpeed = RideSpeed.direct(speed: 20, speedAccuracy: 1, horizontalAccuracy: 25)!
+        check(near(goodSpeed.kmh, 72) && !goodSpeed.approximate, "good GPS velocity")
+        let weakSpeed = RideSpeed.direct(speed: 20, speedAccuracy: 4, horizontalAccuracy: 60)!
+        check(weakSpeed.approximate, "approximate GPS velocity")
+        check(RideSpeed.direct(speed: -1, speedAccuracy: 1, horizontalAccuracy: 20) == nil, "invalid speed")
+        check(RideSpeed.direct(speed: 20, speedAccuracy: -1, horizontalAccuracy: 20) == nil, "invalid accuracy")
+        check(RideSpeed.displacement(meters: 40, seconds: 4, firstAccuracy: 6, lastAccuracy: 6)?.approximate == true, "position estimate")
+        check(RideSpeed.displacement(meters: 5, seconds: 4, firstAccuracy: 10, lastAccuracy: 10) == nil, "stationary uncertainty")
+        var ride = RideTelemetry()
+        ride.record(time: issuedAt, speed: 10, lean: -10)
+        ride.record(time: issuedAt.addingTimeInterval(2), speed: 30, lean: 20)
+        check(near(ride.averageSpeed!, 20) && near(ride.averageLean!, 15), "weighted averages")
+        ride.record(time: issuedAt.addingTimeInterval(30), speed: 60, lean: nil)
+        check(ride.speedSeconds == 2 && ride.leanSeconds == 2, "no interpolation across GPS gap")
+        ride.breakContinuity()
+        ride.record(time: issuedAt.addingTimeInterval(31), speed: 60, lean: nil)
+        check(ride.speedSeconds == 2, "no interpolation across interruption")
+        let trip = TripSummary(id: UUID(), date: issuedAt, duration: 60, distance: 100, maxSpeed: 30, telemetry: ride, wallDuration: 60)
+        check(near(trip.speedCoverage!, 2.0/60) && near(trip.averageLean!, 15), "coverage and summary")
+        let roundtrip = try! JSONDecoder().decode(TripSummary.self, from: JSONEncoder().encode(trip))
+        check(roundtrip == trip, "roundtrip statistics")
+        print("Telemetry, schedule, shortcut routing and ride statistics tests passed")
     }
 }

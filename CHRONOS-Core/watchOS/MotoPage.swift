@@ -87,7 +87,7 @@ struct MotoPage: View {
             }.frame(height: 27)
             HStack(spacing: 4) {
                 Circle().fill(gps.recording ? appearance.accent : appearance.muted).frame(width: 5, height: 5)
-                Text(gps.recording ? (gps.sessionPaused ? "Pausa" : "REC") : "Listo")
+                Text(gps.recording ? (gps.sessionPaused ? "Pausa" : (gps.backgroundEnabled ? "REC" : "REC FG")) : "Listo")
                     .font(.system(size: 9, weight: .semibold)).foregroundStyle(appearance.muted)
                 Text(clockDuration(gps.recording ? gps.elapsed : 0))
                     .font(.system(size: 10, design: .monospaced)).monospacedDigit().foregroundStyle(appearance.ink)
@@ -111,7 +111,10 @@ struct MotoPage: View {
                 .monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
                 .foregroundStyle(appearance.ink).frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityLabel("Velocidad " + metric(gps.speed) + " kilómetros por hora")
-            Text("km/h").font(.system(size: 11, weight: .medium)).foregroundStyle(appearance.muted)
+            HStack(spacing: 3) {
+                Text("km/h").font(.system(size: 11, weight: .medium))
+                Text("· " + gps.speedSource).font(.system(size: 8, weight: .medium)).lineLimit(1).minimumScaleFactor(0.65)
+            }.foregroundStyle(appearance.muted)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
 

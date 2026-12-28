@@ -1,8 +1,8 @@
-name: Build CHRONOS Access
+name: Build CHRONOS Ride
 on:
   workflow_dispatch:
   push:
-    branches: [chronos-access]
+    branches: [chronos-ride]
     paths:
       - CHRONOS-Core/project.yml
       - 'CHRONOS-Core/iOS/**'
@@ -35,7 +35,7 @@ jobs:
       - name: Test telemetry, appearance and shortcut routing
         run: |
           set -euo pipefail
-          swiftc Shared/MotoMath.swift Shared/TripSummary.swift Shared/ShortcutRouting.swift scripts/moto-tests.swift -o /tmp/chronos-moto-tests
+          swiftc Shared/MotoMath.swift Shared/TripSummary.swift Shared/ShortcutRouting.swift Shared/RideTelemetry.swift scripts/moto-tests.swift -o /tmp/chronos-moto-tests
           /tmp/chronos-moto-tests
       - name: Generate project
         run: xcodegen generate
@@ -53,12 +53,12 @@ jobs:
           mkdir -p dist/Payload
           ditto build/Build/Products/Release-iphoneos/CHRONOS.app dist/Payload/CHRONOS.app
           python3 scripts/validate.py dist/Payload/CHRONOS.app
-          (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload CHRONOS-Access-1.3-unsigned.ipa)
-          unzip -t dist/CHRONOS-Access-1.3-unsigned.ipa
-          shasum -a 256 dist/CHRONOS-Access-1.3-unsigned.ipa
+          (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload CHRONOS-Ride-1.4-unsigned.ipa)
+          unzip -t dist/CHRONOS-Ride-1.4-unsigned.ipa
+          shasum -a 256 dist/CHRONOS-Ride-1.4-unsigned.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: CHRONOS-Access-1.3-unsigned
-          path: CHRONOS-Core/dist/CHRONOS-Access-1.3-unsigned.ipa
+          name: CHRONOS-Ride-1.4-unsigned
+          path: CHRONOS-Core/dist/CHRONOS-Ride-1.4-unsigned.ipa
           if-no-files-found: error
           retention-days: 7
