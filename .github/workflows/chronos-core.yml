@@ -18,7 +18,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15
     timeout-minutes: 25
     defaults:
       run:
@@ -28,6 +28,7 @@ jobs:
       - name: Check toolchain
         run: |
           set -euo pipefail
+          if [ -d /Applications/Xcode_26.3.app ]; then sudo xcode-select -s /Applications/Xcode_26.3.app/Contents/Developer; fi
           xcodebuild -version
           xcodebuild -showsdks
           export HOMEBREW_NO_AUTO_UPDATE=1
