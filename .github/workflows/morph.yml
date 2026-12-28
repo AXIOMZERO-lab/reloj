@@ -1,0 +1,53 @@
+name: Build MORPH
+on:
+  workflow_dispatch:
+  push:
+    branches: [morph-v1]
+    paths:
+      - 'MORPH/**'
+      - '.github/workflows/morph.yml'
+permissions:
+  contents: read
+concurrency:
+  group: morph-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: MORPH
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check toolchain
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
+      - name: Test preferences
+        run: |
+          swiftc Shared/Preferences.swift scripts/test.swift -o /tmp/morph-tests
+          /tmp/morph-tests
+      - name: Generate project
+        run: xcodegen generate
+      - name: Compile phone and watch
+        run: |
+          set -euo pipefail
+          xcodebuild -project MORPH.xcodeproj -scheme MORPH -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Validate and package
+        run: |
+          set -euo pipefail
+          mkdir -p dist/Payload
+          ditto build/Build/Products/Release-iphoneos/MORPH.app dist/Payload/MORPH.app
+          python3 scripts/validate.py dist/Payload/MORPH.app
+          (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload MORPH-1.0-unsigned.ipa)
+          unzip -t dist/MORPH-1.0-unsigned.ipa
+          shasum -a 256 dist/MORPH-1.0-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MORPH-1.0-unsigned
+          path: MORPH/dist/MORPH-1.0-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
