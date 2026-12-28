@@ -45,7 +45,7 @@ enum ChronosNight: String, CaseIterable, Identifiable {
 }
 
 enum ChronosModule: String, CaseIterable, Identifiable {
-    case home, moto, explorer, log, environment
+    case home, moto, explorer, log, environment, atlas
     var id: String { rawValue }
     var label: String {
         switch self {
@@ -54,6 +54,7 @@ enum ChronosModule: String, CaseIterable, Identifiable {
         case .explorer: return "Explorer"
         case .log: return "Bitácora"
         case .environment: return "Entorno"
+        case .atlas: return "Atlas"
         }
     }
     var icon: String {
@@ -63,6 +64,7 @@ enum ChronosModule: String, CaseIterable, Identifiable {
         case .explorer: return "location.north.line"
         case .log: return "book.closed"
         case .environment: return "cloud.sun"
+        case .atlas: return "map"
         }
     }
     var accent: Color {
@@ -71,6 +73,7 @@ enum ChronosModule: String, CaseIterable, Identifiable {
         case .explorer: return ChronosPalette.amber.secondary
         case .log: return ChronosPalette.amber.primary
         case .environment: return ChronosPalette.cyan.primary
+        case .atlas: return ChronosPalette.cyan.secondary
         }
     }
 }

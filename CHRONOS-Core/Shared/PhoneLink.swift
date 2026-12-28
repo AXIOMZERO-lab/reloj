@@ -9,6 +9,9 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     @Published private(set) var log: [String] = []
     @Published private(set) var trips: [TripSummary] = []
     @Published private(set) var syncStatus = "Sin sesiones"
+    @Published private(set) var atlasStatus = AtlasStore.installed ? "Mapa local disponible" : "Sin mapa local"
+    @Published private(set) var atlasRevision = 0
+    @Published private(set) var atlasBusy = false
     private let tripsKey = "chronos.trips.v1"
     private let ackKey = "chronos.trips.ack.v1"
     private var acknowledged = Set(UserDefaults.standard.stringArray(forKey: "chronos.trips.ack.v1") ?? [])
@@ -112,6 +115,10 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
 
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
         let kind = userInfo["kind"] as? String
+        if kind == "atlasAck" {
+            onMain { self.atlasStatus = userInfo["status"] as? String ?? "Respuesta del reloj"; self.atlasBusy = false }
+            return
+        }
         if kind == "deleteTrips", let ids = userInfo["ids"] as? [String] {
             onMain {
                 self.deletion.remote(ids)
@@ -168,6 +175,64 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         }
         #endif
     }
+
+    #if os(iOS)
+    func importAtlas(_ url: URL) {
+        guard !atlasBusy, session?.outstandingFileTransfers.isEmpty != false else { return }
+        atlasBusy = true
+        atlasStatus = "Validando e importando…"
+        DispatchQueue.global(qos: .utility).async {
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            do {
+                try AtlasStore.install(url)
+                self.onMain {
+                    self.atlasRevision += 1
+                    self.atlasBusy = false
+                    self.atlasStatus = "Mapa importado · " + AtlasStore.size
+                }
+            } catch { self.onMain { self.atlasBusy = false; self.atlasStatus = error.localizedDescription } }
+        }
+    }
+
+    func sendAtlas() {
+        guard !atlasBusy, AtlasStore.installed else { return }
+        guard let session, session.activationState == .activated, session.isPaired, session.isWatchAppInstalled else {
+            atlasStatus = "Conecta el reloj e instala CHRONOS"; return
+        }
+        guard !session.outstandingFileTransfers.contains(where: { $0.file.metadata?["kind"] as? String == "atlas" }) else {
+            atlasStatus = "Transferencia pendiente"; return
+        }
+        atlasBusy = true
+        atlasStatus = "Enviando mapa al reloj…"
+        session.transferFile(AtlasStore.file, metadata: ["kind": "atlas"])
+    }
+
+    func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
+        guard fileTransfer.file.metadata?["kind"] as? String == "atlas" else { return }
+        onMain {
+            self.atlasBusy = false
+            if let error { self.atlasStatus = error.localizedDescription }
+            else if self.atlasStatus == "Enviando mapa al reloj…" { self.atlasStatus = "Enviado; esperando validación del reloj" }
+        }
+    }
+    #else
+    func session(_ session: WCSession, didReceive file: WCSessionFile) {
+        guard file.metadata?["kind"] as? String == "atlas" else { return }
+        let status: String
+        var success = false
+        do {
+            try AtlasStore.install(file.fileURL)
+            status = "Mapa instalado · " + AtlasStore.size
+            success = true
+        } catch { status = "Mapa rechazado: " + error.localizedDescription }
+        onMain {
+            self.atlasStatus = status
+            if success { self.atlasRevision += 1 }
+            if session.activationState == .activated { session.transferUserInfo(["kind":"atlasAck", "status":status]) }
+        }
+    }
+    #endif
 
     func ping() {
         guard let session, session.activationState == .activated, session.isReachable else {

@@ -1,9 +1,12 @@
 import SwiftUI
 import AppIntents
+import UniformTypeIdentifiers
 
 @main
 struct ChronosApp: App {
     @StateObject private var link = PhoneLink()
+    @State private var showAtlasImporter = false
+    @State private var importError: String?
     @State private var deleteTarget: TripSummary?
     @State private var confirmDelete = false
     @State private var confirmClear = false
@@ -28,6 +31,21 @@ struct ChronosApp: App {
                         }
                         .padding()
                         .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 18))
+                        VStack(alignment: .leading, spacing: 10) {
+                            Label("Atlas · Mapas offline", systemImage: "map").font(.headline).foregroundStyle(amber)
+                            Text(link.atlasStatus).font(.caption).foregroundStyle(.secondary)
+                            if let importError { Text(importError).font(.caption).foregroundStyle(.orange) }
+                            if AtlasStore.installed { Text("Paquete en iPhone: " + AtlasStore.size).font(.caption) }
+                            Button("Importar Colombia.atlas") { showAtlasImporter = true; importError = nil }
+                                .buttonStyle(.bordered).disabled(link.atlasBusy)
+                            Button("Enviar mapa al Apple Watch") { link.sendAtlas() }
+                                .buttonStyle(.borderedProminent).tint(amber)
+                                .disabled(!AtlasStore.installed || link.atlasBusy)
+                            if link.atlasBusy { ProgressView() }
+                            Text("La transferencia puede tardar. Una vez instalado, el reloj puede consultar las vías sin datos móviles.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }.padding().frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
                         HStack {
                             Text("Bitácora de viajes").font(.headline)
                             Spacer()
@@ -130,6 +148,12 @@ struct ChronosApp: App {
                     .padding()
                 }
                 .navigationTitle("CHRONOS")
+                .fileImporter(isPresented: $showAtlasImporter, allowedContentTypes: [UTType(filenameExtension: "atlas") ?? .data]) { result in
+                    switch result {
+                    case .success(let url): link.importAtlas(url)
+                    case .failure(let error): importError = error.localizedDescription
+                    }
+                }
                 .onAppear { link.syncDeletions() }
                 .alert("¿Borrar este viaje?", isPresented: $confirmDelete) {
                     Button("Borrar", role: .destructive) {

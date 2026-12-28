@@ -2,7 +2,7 @@ name: Build CHRONOS Native
 on:
   workflow_dispatch:
   push:
-    branches: [chronos-native]
+    branches: [chronos-native, chronos-atlas]
     paths:
       - CHRONOS-Core/project.yml
       - 'CHRONOS-Core/iOS/**'
@@ -38,6 +38,8 @@ jobs:
           set -euo pipefail
           swiftc Shared/MotoMath.swift Shared/TripSummary.swift Shared/ShortcutRouting.swift Shared/RideTelemetry.swift Shared/TripDeletion.swift scripts/moto-tests.swift -o /tmp/chronos-moto-tests
           /tmp/chronos-moto-tests
+      - name: Test offline map package
+        run: python3 scripts/test_atlas.py
       - name: Generate project
         run: xcodegen generate
       - name: Compile device app and Watch companion
@@ -54,12 +56,12 @@ jobs:
           mkdir -p dist/Payload
           ditto build/Build/Products/Release-iphoneos/CHRONOS.app dist/Payload/CHRONOS.app
           python3 scripts/validate.py dist/Payload/CHRONOS.app
-          (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload CHRONOS-Native-1.7-unsigned.ipa)
-          unzip -t dist/CHRONOS-Native-1.7-unsigned.ipa
-          shasum -a 256 dist/CHRONOS-Native-1.7-unsigned.ipa
+          (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload CHRONOS-Atlas-1.8-unsigned.ipa)
+          unzip -t dist/CHRONOS-Atlas-1.8-unsigned.ipa
+          shasum -a 256 dist/CHRONOS-Atlas-1.8-unsigned.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: CHRONOS-Native-1.7-unsigned
-          path: CHRONOS-Core/dist/CHRONOS-Native-1.7-unsigned.ipa
+          name: CHRONOS-Atlas-1.8-unsigned
+          path: CHRONOS-Core/dist/CHRONOS-Atlas-1.8-unsigned.ipa
           if-no-files-found: error
           retention-days: 7

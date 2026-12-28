@@ -1,0 +1,40 @@
+name: Generate Atlas Colombia
+on:
+  workflow_dispatch:
+  push:
+    branches: [chronos-atlas]
+    paths:
+      - 'CHRONOS-Core/scripts/build_atlas.py'
+      - '.github/workflows/atlas-colombia.yml'
+permissions:
+  contents: read
+jobs:
+  atlas:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install OSM parser
+        run: python -m pip install 'osmium>=4,<5'
+      - name: Test package format
+        run: python CHRONOS-Core/scripts/test_atlas.py
+      - name: Download licensed Colombia extract
+        run: |
+          curl --fail --location --retry 3 https://download.geofabrik.de/south-america/colombia-latest.osm.pbf -o colombia.osm.pbf
+          sha256sum colombia.osm.pbf
+      - name: Generate national vector road package
+        run: |
+          mkdir -p atlas
+          python CHRONOS-Core/scripts/build_atlas.py colombia.osm.pbf atlas/Colombia.atlas
+          printf '%s\n' '© OpenStreetMap contributors — ODbL 1.0' 'https://www.openstreetmap.org/copyright' 'Source: https://download.geofabrik.de/south-america/colombia.html' > atlas/ATTRIBUTION.txt
+          (cd atlas && sha256sum Colombia.atlas > SHA256SUMS)
+          du -h atlas/Colombia.atlas
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CHRONOS-Atlas-Colombia
+          path: atlas/
+          if-no-files-found: error
+          retention-days: 14

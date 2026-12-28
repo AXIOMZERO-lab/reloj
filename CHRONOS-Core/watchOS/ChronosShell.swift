@@ -24,6 +24,8 @@ struct ChronosShell: View {
                 moduleFrame(.explorer) { ExplorerPage(gps: gps) }
             case .log:
                 moduleFrame(.log) { LogPage(gps: gps, link: link) }
+            case .atlas:
+                moduleFrame(.atlas) { AtlasPage(gps: gps, link: link) }
             case .environment:
                 moduleFrame(.environment) { EnvironmentPage(gps: gps, weather: weather, onSettings: { settings = true }) }
             }
@@ -111,8 +113,9 @@ private struct HomePage: View {
                 }.buttonStyle(.plain).foregroundStyle(appearance.accent)
                     .disabled(gps.recording || (gps.speed ?? 0) > 3).accessibilityLabel("Configuración")
             }
+            ScrollView {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
-                ForEach([ChronosModule.moto, .explorer, .log, .environment]) { module in
+                ForEach([ChronosModule.moto, .explorer, .log, .environment, .atlas]) { module in
                     Button { onSelect(module) } label: {
                         VStack(alignment: .leading, spacing: 6) {
                             Image(systemName: module.icon)
@@ -126,6 +129,7 @@ private struct HomePage: View {
                             .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(appearance.moduleColor(module).opacity(0.22), lineWidth: 1))
                     }.buttonStyle(.plain)
                 }
+            }
             }
             HStack(spacing: 3) {
                 Circle().fill(gps.goodSignal ? appearance.secondaryAccent : appearance.muted).frame(width: 5, height: 5)
