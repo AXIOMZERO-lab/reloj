@@ -107,24 +107,36 @@ private struct ModuleComplication: View {
     }
 }
 
-private struct ModuleWidget: Widget {
-    let module: Module
-    var body: some WidgetConfiguration {
-        StaticConfiguration(kind: "chronos." + module.rawValue, provider: ModuleProvider()) { _ in
-            ModuleComplication(module: module)
-        }
-        .configurationDisplayName("CHRONOS · " + module.title)
-        .description(module.detail)
-        .supportedFamilies([.accessoryCircular, .accessoryRectangular, .accessoryInline, .accessoryCorner])
+@MainActor
+private func moduleConfiguration(_ module: Module) -> some WidgetConfiguration {
+    StaticConfiguration(kind: "chronos." + module.rawValue, provider: ModuleProvider()) { _ in
+        ModuleComplication(module: module)
     }
+    .configurationDisplayName("CHRONOS · " + module.title)
+    .description(module.detail)
+    .supportedFamilies([.accessoryCircular, .accessoryRectangular, .accessoryInline, .accessoryCorner])
+}
+
+// Widget requires init(); distinct concrete types also keep the four kinds stable.
+private struct MotoWidget: Widget {
+    var body: some WidgetConfiguration { moduleConfiguration(.moto) }
+}
+private struct ExplorerWidget: Widget {
+    var body: some WidgetConfiguration { moduleConfiguration(.explorer) }
+}
+private struct LogWidget: Widget {
+    var body: some WidgetConfiguration { moduleConfiguration(.log) }
+}
+private struct EnvironmentWidget: Widget {
+    var body: some WidgetConfiguration { moduleConfiguration(.environment) }
 }
 
 @main
 struct ChronosWidgetBundle: WidgetBundle {
     var body: some Widget {
-        ModuleWidget(module: .moto)
-        ModuleWidget(module: .explorer)
-        ModuleWidget(module: .log)
-        ModuleWidget(module: .environment)
+        MotoWidget()
+        ExplorerWidget()
+        LogWidget()
+        EnvironmentWidget()
     }
 }
