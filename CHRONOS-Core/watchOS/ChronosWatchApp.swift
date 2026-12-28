@@ -11,6 +11,10 @@ struct ChronosWatchApp: App {
     private let clock = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
     @Environment(\.scenePhase) private var phase
 
+    init() {
+        ChronosAppShortcuts.updateAppShortcutParameters()
+    }
+
     var body: some Scene {
         WindowGroup {
             ChronosShell(gps: gps, link: link, weather: weather)

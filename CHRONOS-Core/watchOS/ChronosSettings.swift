@@ -6,6 +6,7 @@ struct ChronosSettings: View {
     @ObservedObject var weather: MotoWeather
     @Environment(\.dismiss) private var dismiss
     @State private var confirmReset = false
+    @State private var shortcutRefreshRequested = false
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -81,6 +82,14 @@ struct ChronosSettings: View {
                     Text("Precisión velocidad ± \(metric(accuracy, decimals: 1)) km/h").font(.caption2)
                 }
                 section("SIRI Y ATAJOS")
+                Button("Actualizar registro de atajos") {
+                    ChronosAppShortcuts.updateAppShortcutParameters()
+                    shortcutRefreshRequested = true
+                }.font(.caption)
+                if shortcutRefreshRequested {
+                    Text("Registro solicitado. Abre Atajos y busca CHRONOS.")
+                        .font(.caption2).foregroundStyle(appearance.muted)
+                }
                 Text("En Atajos del reloj, busca CHRONOS. Asigna «Menú CHRONOS» o «Abrir Moto» al botón de acción si aparece disponible.")
                     .font(.caption2).foregroundStyle(appearance.muted)
                 Text("Frases: «Modo Moto de CHRONOS», «Modo nocturno de CHRONOS». No modifican los registros; si hay viaje activo, se conserva Moto.")

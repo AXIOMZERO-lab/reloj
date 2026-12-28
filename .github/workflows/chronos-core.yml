@@ -1,8 +1,8 @@
-name: Build CHRONOS Records
+name: Build CHRONOS Shortcuts
 on:
   workflow_dispatch:
   push:
-    branches: [chronos-records]
+    branches: [chronos-shortcuts]
     paths:
       - CHRONOS-Core/project.yml
       - 'CHRONOS-Core/iOS/**'
@@ -53,12 +53,12 @@ jobs:
           mkdir -p dist/Payload
           ditto build/Build/Products/Release-iphoneos/CHRONOS.app dist/Payload/CHRONOS.app
           python3 scripts/validate.py dist/Payload/CHRONOS.app
-          (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload CHRONOS-Records-1.5-unsigned.ipa)
-          unzip -t dist/CHRONOS-Records-1.5-unsigned.ipa
-          shasum -a 256 dist/CHRONOS-Records-1.5-unsigned.ipa
+          (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload CHRONOS-Shortcuts-1.6-unsigned.ipa)
+          unzip -t dist/CHRONOS-Shortcuts-1.6-unsigned.ipa
+          shasum -a 256 dist/CHRONOS-Shortcuts-1.6-unsigned.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: CHRONOS-Records-1.5-unsigned
-          path: CHRONOS-Core/dist/CHRONOS-Records-1.5-unsigned.ipa
+          name: CHRONOS-Shortcuts-1.6-unsigned
+          path: CHRONOS-Core/dist/CHRONOS-Shortcuts-1.6-unsigned.ipa
           if-no-files-found: error
           retention-days: 7

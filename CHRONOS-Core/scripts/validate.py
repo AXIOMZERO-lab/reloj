@@ -38,9 +38,16 @@ require(w["CFBundleIdentifier"] == phone["CFBundleIdentifier"] + ".watchkitapp",
 require(w.get("CFBundleVersion") == phone.get("CFBundleVersion"), "Build version mismatch")
 require(w.get("CFBundleShortVersionString") == phone.get("CFBundleShortVersionString"), "Marketing version mismatch")
 require(not (watch / "PlugIns").exists(), "Unexpected WatchKit extension or plugin")
-# Device watch bundle must contain nonempty compiled App Intents metadata.
-metadata = [x for x in watch.rglob("extract.actionsdata") if x.is_file() and x.stat().st_size > 0]
-require(bool(metadata), "Missing compiled Watch App Intents metadata")
-for item in metadata:
-    print(f"Watch App Intents: {item.relative_to(watch)} ({item.stat().st_size} bytes)")
-print("CHRONOS Access: device IPA structure and App Intents metadata validated.")
+# Both device bundles need their own compiled actions, excluding nested companions.
+def check_metadata(bundle, label):
+    metadata = [x for x in bundle.rglob("extract.actionsdata")
+                if x.is_file() and x.stat().st_size > 0
+                and "Watch" not in x.relative_to(bundle).parts
+                and "PlugIns" not in x.relative_to(bundle).parts]
+    require(bool(metadata), "Missing compiled " + label + " App Intents metadata")
+    for item in metadata:
+        print(f"{label} App Intents: {item.relative_to(bundle)} ({item.stat().st_size} bytes)")
+
+check_metadata(root, "iPhone")
+check_metadata(watch, "Watch")
+print("CHRONOS Shortcuts: device IPA structure and both App Intents metadata validated.")

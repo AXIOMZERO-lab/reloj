@@ -1,4 +1,5 @@
 import SwiftUI
+import AppIntents
 
 @main
 struct ChronosApp: App {
@@ -6,6 +7,10 @@ struct ChronosApp: App {
     @State private var deleteTarget: TripSummary?
     @State private var confirmDelete = false
     @State private var confirmClear = false
+    init() {
+        ChronosPhoneShortcuts.updateAppShortcutParameters()
+    }
+
     private let amber = Color(red: 0.98, green: 0.68, blue: 0.24)
 
     var body: some Scene {
@@ -102,6 +107,14 @@ struct ChronosApp: App {
                                 .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
                             }
                         }
+                        Divider()
+                        Text("Siri y atajos").font(.headline)
+                        ShortcutsLink()
+                        Button("Actualizar registro de atajos") {
+                            ChronosPhoneShortcuts.updateAppShortcutParameters()
+                        }.font(.caption)
+                        Text("Los módulos Moto y Explorer se ejecutan en el reloj. Usa Atajos del Watch para abrirlos.")
+                            .font(.caption).foregroundStyle(.secondary)
                         Divider()
                         Text("Conectividad").font(.headline)
                         Text(link.syncStatus).font(.caption).foregroundStyle(.secondary)
