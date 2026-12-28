@@ -38,6 +38,11 @@ struct ChronosShell: View {
             }
             applyShortcut()
         }
+        .onOpenURL { url in
+            guard let command = ShortcutCommand.fromWidgetURL(url) else { return }
+            ChronosIntentMailbox.submit(command)
+            applyShortcut()
+        }
         .onReceive(NotificationCenter.default.publisher(for: ChronosIntentMailbox.received)) { _ in
             applyShortcut()
         }
@@ -51,6 +56,10 @@ struct ChronosShell: View {
 
     @MainActor private func applyShortcut() {
         guard let request = ChronosIntentMailbox.consume() else { return }
+        if !initialized {
+            initialized = true
+            selected = gps.recording ? .moto : appearance.launch
+        }
         let decision = ShortcutDecision.resolve(request.command, recording: gps.recording, moving: (gps.speed ?? 0) > 3)
         if let mode = decision.appearance, let night = ChronosNight(rawValue: mode) {
             appearance.night = night

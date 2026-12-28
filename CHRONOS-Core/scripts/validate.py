@@ -37,7 +37,14 @@ require(w.get("WKCompanionAppBundleIdentifier") == phone["CFBundleIdentifier"], 
 require(w["CFBundleIdentifier"] == phone["CFBundleIdentifier"] + ".watchkitapp", "Watch bundle ID mismatch")
 require(w.get("CFBundleVersion") == phone.get("CFBundleVersion"), "Build version mismatch")
 require(w.get("CFBundleShortVersionString") == phone.get("CFBundleShortVersionString"), "Marketing version mismatch")
-require(not (watch / "PlugIns").exists(), "Unexpected WatchKit extension or plugin")
+widgets = watch / "PlugIns" / "CHRONOSWidgets.appex"
+widget_info = inspect(widgets, "WatchOS", ["arm64_32", "arm64"])
+require(widget_info["CFBundleIdentifier"] == w["CFBundleIdentifier"] + ".widgets", "Widget ID mismatch")
+require(widget_info.get("NSExtension", {}).get("NSExtensionPointIdentifier") == "com.apple.widgetkit-extension", "Wrong widget extension type")
+require(widget_info.get("CFBundleVersion") == w.get("CFBundleVersion"), "Widget build mismatch")
+require(widget_info.get("CFBundleShortVersionString") == w.get("CFBundleShortVersionString"), "Widget marketing version mismatch")
+require(len(list((watch / "PlugIns").glob("*.appex"))) == 1, "Unexpected additional Watch extensions")
+require(any("chronos-module" in item.get("CFBundleURLSchemes", []) for item in w.get("CFBundleURLTypes", [])), "Missing Watch widget deep-link scheme")
 # Both device bundles need their own compiled actions, excluding nested companions.
 def check_metadata(bundle, label):
     metadata = [x for x in bundle.rglob("extract.actionsdata")
@@ -50,4 +57,4 @@ def check_metadata(bundle, label):
 
 check_metadata(root, "iPhone")
 check_metadata(watch, "Watch")
-print("CHRONOS Shortcuts: device IPA structure and both App Intents metadata validated.")
+print("CHRONOS Native: device IPA, WidgetKit extension, URLs and App Intents metadata validated.")

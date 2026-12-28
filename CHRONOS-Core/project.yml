@@ -8,8 +8,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.6"
-    CURRENT_PROJECT_VERSION: "7"
+    MARKETING_VERSION: "1.7"
+    CURRENT_PROJECT_VERSION: "8"
     CODE_SIGN_STYLE: Automatic
 targets:
   CHRONOS:
@@ -40,6 +40,10 @@ targets:
       properties:
         CFBundleDisplayName: CHRONOS
         WKApplication: true
+        CFBundleURLTypes:
+          - CFBundleURLName: com.chronos.app.watchkitapp.modules
+            CFBundleURLSchemes:
+              - chronos-module
         UIBackgroundModes:
           - location
         WKCompanionAppBundleIdentifier: com.chronos.app
@@ -51,6 +55,27 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.chronos.app.watchkitapp
         TARGETED_DEVICE_FAMILY: "4"
+    dependencies:
+      - target: CHRONOSWidgets
+        embed: true
+  CHRONOSWidgets:
+    type: app-extension
+    platform: watchOS
+    sources:
+      - path: widgets
+      - path: Shared/ShortcutRouting.swift
+    info:
+      path: Generated/Widgets-Info.plist
+      properties:
+        CFBundleDisplayName: CHRONOS
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.chronos.app.watchkitapp.widgets
+        TARGETED_DEVICE_FAMILY: "4"
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
 schemes:
   CHRONOS:
     build:

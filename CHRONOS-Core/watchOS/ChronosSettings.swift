@@ -81,6 +81,10 @@ struct ChronosSettings: View {
                 if let accuracy = gps.speedAccuracy {
                     Text("Precisión velocidad ± \(metric(accuracy, decimals: 1)) km/h").font(.caption2)
                 }
+                section("CARÁTULAS Y WIDGETS")
+                Text("En la carátula oficial, mantén pulsado → Editar → Complicaciones → CHRONOS. Elige Moto, Explorer, Bitácora o Entorno. También están en la pila inteligente.")
+                    .font(.caption2).foregroundStyle(appearance.muted)
+                Text("Abren el módulo; no inician ni finalizan viajes automáticamente.").font(.caption2).foregroundStyle(appearance.muted)
                 section("SIRI Y ATAJOS")
                 Button("Actualizar registro de atajos") {
                     ChronosAppShortcuts.updateAppShortcutParameters()

@@ -107,6 +107,14 @@ import Foundation
         deletion.acknowledge([trip.id.uuidString])
         let restored = TripDeletion(deleted: Array(deletion.deleted), pending: Array(deletion.pending))
         check(!restored.permits(trip.id) && restored.pending.isEmpty, "persistent acknowledged deletion")
-        print("Telemetry, turn estimates, deletion, schedule, shortcut routing and ride statistics tests passed")
+        for command in [ShortcutCommand.home, .moto, .explorer, .log, .environment] {
+            check(ShortcutCommand.fromWidgetURL(command.widgetURL) == command, "widget route roundtrip")
+        }
+        for invalid in ["https://moto", "chronos-module://night", "chronos-module://unknown",
+                        "chronos-module://moto?start=true", "chronos-module://log/extra",
+                        "chronos-module://user@moto", "chronos-module://moto#start"] {
+            check(ShortcutCommand.fromWidgetURL(URL(string: invalid)!) == nil, "reject invalid widget route")
+        }
+        print("Telemetry, deletion, shortcut and widget routing tests passed")
     }
 }

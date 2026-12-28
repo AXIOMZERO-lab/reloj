@@ -3,6 +3,22 @@ import Foundation
 enum ShortcutCommand: String, Codable, CaseIterable {
     case home, moto, explorer, log, environment, night, day
 
+    // A complication may open only a known module. No URL can start or end a ride.
+    var widgetURL: URL {
+        URL(string: "chronos-module://" + rawValue)!
+    }
+
+    static func fromWidgetURL(_ url: URL) -> ShortcutCommand? {
+        guard url.scheme?.lowercased() == "chronos-module",
+              url.user == nil, url.password == nil, url.port == nil,
+              url.query == nil, url.fragment == nil,
+              url.path.isEmpty || url.path == "/",
+              let host = url.host?.lowercased(),
+              let command = ShortcutCommand(rawValue: host),
+              [.home, .moto, .explorer, .log, .environment].contains(command) else { return nil }
+        return command
+    }
+
     var destination: String? {
         switch self {
         case .night, .day: return nil
