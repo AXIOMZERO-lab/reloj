@@ -1,0 +1,41 @@
+workflows:
+  chronos-atlas-unsigned:
+    name: CHRONOS Atlas unsigned device build
+    instance_type: mac_mini_m2
+    max_build_duration: 25
+    environment:
+      xcode: latest
+    scripts:
+      - name: Prepare Xcode and XcodeGen
+        script: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild -showsdks
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
+          xcodegen --version
+      - name: Tests
+        script: |
+          set -euo pipefail
+          cd CHRONOS-Core
+          swiftc Shared/MotoMath.swift Shared/TripSummary.swift Shared/ShortcutRouting.swift Shared/RideTelemetry.swift Shared/TripDeletion.swift scripts/moto-tests.swift -o /tmp/chronos-tests
+          /tmp/chronos-tests
+          python3 scripts/test_atlas.py
+      - name: Build iOS and embedded watchOS targets
+        script: |
+          set -euo pipefail
+          cd CHRONOS-Core
+          xcodegen generate
+          xcodebuild -project CHRONOS.xcodeproj -scheme CHRONOS -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Verify and package IPA
+        script: |
+          set -euo pipefail
+          cd CHRONOS-Core
+          mkdir -p dist/Payload
+          ditto build/Build/Products/Release-iphoneos/CHRONOS.app dist/Payload/CHRONOS.app
+          python3 scripts/validate.py dist/Payload/CHRONOS.app
+          (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload CHRONOS-Atlas-1.8-unsigned.ipa)
+          unzip -t dist/CHRONOS-Atlas-1.8-unsigned.ipa
+          shasum -a 256 dist/CHRONOS-Atlas-1.8-unsigned.ipa
+    artifacts:
+      - CHRONOS-Core/dist/CHRONOS-Atlas-1.8-unsigned.ipa
