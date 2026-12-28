@@ -12,11 +12,17 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     private let tripsKey = "chronos.trips.v1"
     private let ackKey = "chronos.trips.ack.v1"
     private var acknowledged = Set(UserDefaults.standard.stringArray(forKey: "chronos.trips.ack.v1") ?? [])
+    private var deletion = TripDeletion(
+        deleted: UserDefaults.standard.stringArray(forKey: "chronos.trips.deleted.v1") ?? [],
+        pending: UserDefaults.standard.stringArray(forKey: "chronos.trips.deletePending.v1") ?? [])
     private let session: WCSession? = WCSession.isSupported() ? .default : nil
 
     override init() {
         super.init()
-        if let data = UserDefaults.standard.data(forKey: tripsKey), let saved = try? JSONDecoder().decode([TripSummary].self, from: data) { trips = saved }
+        if let data = UserDefaults.standard.data(forKey: tripsKey), let saved = try? JSONDecoder().decode([TripSummary].self, from: data) {
+            trips = saved.filter { deletion.permits($0.id) }
+            if trips.count != saved.count { persistTrips() }
+        }
         guard let session else {
             status = "WatchConnectivity no disponible"
             return
@@ -51,16 +57,43 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     func saveTrip(_ trip: TripSummary) {
-        guard !trips.contains(where: { $0.id == trip.id }) else { return }
+        guard deletion.permits(trip.id), !trips.contains(where: { $0.id == trip.id }) else { return }
         trips.insert(trip, at: 0)
         trips.sort { $0.date > $1.date }
+        persistTrips()
+    }
+
+    private func persistTrips() {
         if let data = try? JSONEncoder().encode(trips) {
             UserDefaults.standard.set(data, forKey: tripsKey)
         }
     }
 
+    private func persistDeletion() {
+        UserDefaults.standard.set(Array(deletion.deleted), forKey: "chronos.trips.deleted.v1")
+        UserDefaults.standard.set(Array(deletion.pending), forKey: "chronos.trips.deletePending.v1")
+        trips.removeAll { !deletion.permits($0.id) }
+        persistTrips()
+    }
+
+    func deleteTrip(_ id: UUID) { deleteTrips([id]) }
+    func deleteAllTrips() { deleteTrips(trips.map(\.id)) }
+
+    private func deleteTrips(_ ids: [UUID]) {
+        deletion.local(ids.map(\.uuidString))
+        persistDeletion()
+        syncDeletions()
+    }
+
+    func syncDeletions() {
+        guard let session, session.activationState == .activated, !deletion.pending.isEmpty,
+              !session.outstandingUserInfoTransfers.contains(where: { $0.userInfo["kind"] as? String == "deleteTrips" }) else { return }
+        session.transferUserInfo(["kind": "deleteTrips", "ids": Array(deletion.pending.sorted().prefix(100))])
+    }
+
     #if os(watchOS)
     func syncTrips() {
+        syncDeletions()
         guard !trips.isEmpty else { syncStatus = "Sin sesiones"; return }
         guard let session, session.activationState == .activated else {
             syncStatus = "Guardadas en reloj"
@@ -78,6 +111,23 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     #endif
 
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+        let kind = userInfo["kind"] as? String
+        if kind == "deleteTrips", let ids = userInfo["ids"] as? [String] {
+            onMain {
+                self.deletion.remote(ids)
+                self.persistDeletion()
+                if session.activationState == .activated { session.transferUserInfo(["kind": "deleteAck", "ids": ids]) }
+            }
+            return
+        }
+        if kind == "deleteAck", let ids = userInfo["ids"] as? [String] {
+            onMain {
+                self.deletion.acknowledge(ids)
+                self.persistDeletion()
+                self.syncDeletions()
+            }
+            return
+        }
         #if os(iOS)
         guard userInfo["kind"] as? String == "trips",
               let data = userInfo["data"] as? Data,
@@ -99,6 +149,14 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     func session(_ session: WCSession, didFinish userInfoTransfer: WCSessionUserInfoTransfer, error: Error?) {
+        if userInfoTransfer.userInfo["kind"] as? String == "deleteTrips" {
+            onMain {
+                if error == nil, let ids = userInfoTransfer.userInfo["ids"] as? [String],
+                   ids.allSatisfy({ !self.deletion.pending.contains($0) }) { self.syncDeletions() }
+            }
+            return
+        }
+        guard userInfoTransfer.userInfo["kind"] as? String == "trips" else { return }
         #if os(watchOS)
         onMain {
             if error != nil { self.syncStatus = "Error de envío; vuelve a sincronizar" }
@@ -130,6 +188,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
             onMain { self.status = error.localizedDescription }
         } else {
             updateStatus(session)
+            onMain { self.syncDeletions() }
             #if os(watchOS)
             onMain { self.syncTrips() }
             #endif
@@ -138,6 +197,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
 
     func sessionReachabilityDidChange(_ session: WCSession) {
         updateStatus(session)
+        onMain { self.syncDeletions() }
     }
 
     #if os(iOS)

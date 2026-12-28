@@ -51,7 +51,7 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
     private var segmentStart: Date?
     private var accumulated: TimeInterval = 0
     private var anchor: CLLocation?
-    private var previousMotionFix: CLLocation?
+    private var turnEstimator = MotoMath.TurnEstimator()
     private var altitudeAnchor: Double?
     private var currentID: UUID?
     private var lastCheckpoint = Date.distantPast
@@ -168,6 +168,7 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
         distance = 0
         maxSpeed = nil
         telemetry = RideTelemetry()
+        turnEstimator.reset(); lean = nil
         ascent = 0
         altitudeAnchor = nil
         anchor = nil
@@ -241,6 +242,7 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
         if let segmentStart { accumulated += max(0, Date().timeIntervalSince(segmentStart)) }
         segmentStart = nil
         telemetry.breakContinuity()
+        turnEstimator.reset(); lean = nil
         elapsed = accumulated
         anchor = nil
         altitudeAnchor = nil
@@ -269,7 +271,7 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
         course = nil
         lean = nil
         speedAccuracy = nil
-        previousMotionFix = nil
+        turnEstimator.reset()
         lastSample = nil
         anchor = nil
         altitudeAnchor = nil
@@ -365,14 +367,10 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
             speed = nil; speedAccuracy = nil; speedSource = "Sin velocidad"
         }
         course = fix.horizontalAccuracy <= 35 && (0..<360).contains(fix.course) && (0...15).contains(fix.courseAccuracy) ? fix.course : nil
-        let reliable = direct.map { !$0.approximate } ?? false
-        if let old = previousMotionFix, let course, reliable {
-            lean = MotoMath.estimatedLean(speed: fix.speed, previousCourse: old.course, course: course,
-                dt: fix.timestamp.timeIntervalSince(old.timestamp),
-                courseAccuracy: (old.courseAccuracy >= 0 ? max(old.courseAccuracy, fix.courseAccuracy) : -1),
-                speedAccuracy: max(old.speedAccuracy, fix.speedAccuracy), previousSpeed: old.speed)
-        } else { lean = nil }
-        previousMotionFix = course != nil && reliable ? fix : nil
+        if fix.horizontalAccuracy <= 35 {
+            lean = turnEstimator.update(.init(time: fix.timestamp, speed: fix.speed, course: fix.course,
+                                             courseAccuracy: fix.courseAccuracy, speedAccuracy: fix.speedAccuracy))
+        } else { turnEstimator.reset(); lean = nil }
         if !absoluteAltitudeSeen, (0...50).contains(fix.verticalAccuracy), fix.altitude.isFinite { altitude = fix.altitude; lastAltitude = Date() }
 
         guard recording, segmentStart != nil, let tripDate, fix.timestamp >= tripDate else { return }

@@ -133,6 +133,10 @@ struct LogPage: View {
     @EnvironmentObject private var appearance: ChronosAppearance
     @ObservedObject var gps: GPS
     @ObservedObject var link: PhoneLink
+    @State private var selected: TripSummary?
+    @State private var deleteTarget: TripSummary?
+    @State private var confirmDelete = false
+    @State private var confirmClear = false
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
@@ -140,16 +144,23 @@ struct LogPage: View {
                     Text(gps.sessionPaused ? "Sesión pausada" : "Sesión activa").font(.caption).foregroundStyle(appearance.accent)
                     Text(clockDuration(gps.elapsed)).font(.system(.title3, design: .monospaced))
                 }
+                Button("Sincronizar bitácora") { link.syncTrips() }.font(.caption2)
                 if link.trips.isEmpty {
                     Text("Sin sesiones guardadas").font(.caption2).foregroundStyle(appearance.muted)
                 } else {
-                    Button("Sincronizar sesiones") { link.syncTrips() }.font(.caption2)
                     Text(link.syncStatus).font(.caption2).foregroundStyle(appearance.muted)
+                    Button("Borrar bitácora", role: .destructive) { confirmClear = true }.font(.caption2)
                     LazyVStack(alignment: .leading, spacing: 12) {
                         ForEach(link.trips) { trip in
                             VStack(alignment: .leading, spacing: 5) {
-                                Text(trip.date.formatted(date: .abbreviated, time: .shortened))
-                                    .font(.caption2).foregroundStyle(appearance.muted)
+                                HStack {
+                                    Text(trip.date.formatted(date: .abbreviated, time: .shortened))
+                                        .font(.caption2).foregroundStyle(appearance.muted)
+                                    Spacer()
+                                    Button(role: .destructive) { deleteTarget = trip; confirmDelete = true } label: {
+                                        Image(systemName: "trash").font(.caption)
+                                    }.buttonStyle(.plain).accessibilityLabel("Borrar viaje")
+                                }
                                 HStack(spacing: 5) {
                                     MetricCell(title: "Distancia", value: metric(trip.distance / 1000, decimals: 2), unit: "km")
                                     MetricCell(title: "Máxima GPS", value: metric(trip.maxSpeed), unit: "km/h")
@@ -158,6 +169,7 @@ struct LogPage: View {
                                     MetricCell(title: "Media", value: metric(trip.averageSpeed, decimals: 1), unit: "km/h")
                                     MetricCell(title: "Incl. giros est.", value: metric(trip.averageLean, decimals: 1), unit: "°")
                                 }
+                                Button("Ver estadísticas") { selected = trip }.font(.caption2)
                                 Text("Tiempo total: " + clockDuration(trip.wallDuration ?? trip.duration)).font(.caption2)
                                 if let ascent = trip.ascent { Text("Ascenso GPS estimado: " + metric(ascent) + " m").font(.caption2) }
                                 if let coverage = trip.speedCoverage {
@@ -186,6 +198,65 @@ struct LogPage: View {
                 Text("Registro GPS solicitado en segundo plano durante el viaje. La cobertura indica los intervalos realmente medidos.")
                     .font(.system(size: 10)).foregroundStyle(appearance.muted)
             }
+        }
+        .sheet(item: $selected) { trip in
+            RideReportView(trip: trip).environmentObject(appearance)
+        }
+        .alert("¿Borrar este viaje?", isPresented: $confirmDelete) {
+            Button("Borrar", role: .destructive) {
+                if let deleteTarget { link.deleteTrip(deleteTarget.id) }
+                deleteTarget = nil
+            }
+            Button("Cancelar", role: .cancel) { deleteTarget = nil }
+        } message: { Text("Se eliminará también del iPhone al sincronizar.") }
+        .alert("¿Vaciar bitácora?", isPresented: $confirmClear) {
+            Button("Borrar viajes", role: .destructive) { link.deleteAllTrips() }
+            Button("Cancelar", role: .cancel) {}
+        } message: { Text("Borra todos los viajes guardados aquí y sus copias sincronizadas. No afecta un viaje activo.") }
+    }
+}
+
+struct RideReportView: View {
+    @EnvironmentObject private var appearance: ChronosAppearance
+    @Environment(\.dismiss) private var dismiss
+    let trip: TripSummary
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 7) {
+                Label("Viaje guardado", systemImage: "checkmark.circle.fill")
+                    .font(.headline).foregroundStyle(appearance.secondaryAccent)
+                Text(trip.date.formatted(date: .abbreviated, time: .shortened))
+                    .font(.caption2).foregroundStyle(appearance.muted)
+                Text(metric(trip.distance / 1000, decimals: 2) + " km")
+                    .font(.system(size: 34, weight: .heavy, design: .rounded))
+                    .foregroundStyle(appearance.accent).monospacedDigit()
+                HStack(spacing: 5) {
+                    MetricCell(title: "Máx. GPS", value: metric(trip.maxSpeed), unit: "km/h")
+                    MetricCell(title: "Media", value: metric(trip.averageSpeed, decimals: 1), unit: "km/h")
+                }
+                HStack(spacing: 5) {
+                    MetricCell(title: "Incl. media", value: metric(trip.averageLean, decimals: 1), unit: "°")
+                    MetricCell(title: "Incl. máxima", value: metric(trip.maxLean, decimals: 1), unit: "°")
+                }
+                Text("Tiempo total · " + clockDuration(trip.wallDuration ?? trip.duration))
+                    .font(.caption2).monospacedDigit()
+                if let ascent = trip.ascent { Text("Ascenso est. · " + metric(ascent) + " m").font(.caption2) }
+                if let coverage = trip.speedCoverage {
+                    Text("Cobertura velocidad · " + metric(coverage * 100) + "%")
+                        .font(.caption2).foregroundStyle(coverage >= 0.8 ? appearance.secondaryAccent : appearance.muted)
+                } else { Text("Cobertura no disponible").font(.caption2).foregroundStyle(appearance.muted) }
+                if let stats = trip.telemetry {
+                    Text("Giros estimados · " + String(stats.leanSamples) + " muestras")
+                        .font(.caption2).foregroundStyle(appearance.muted)
+                }
+                if trip.averageLean == nil {
+                    Text("Sin giros fiables para calcular la media.").font(.caption2).foregroundStyle(appearance.muted)
+                } else {
+                    Text("Inclinación estimada por GPS, no medida directamente.").font(.caption2).foregroundStyle(appearance.muted)
+                }
+                Button("Cerrar") { dismiss() }.tint(appearance.accent)
+            }.padding(.horizontal, 3)
         }
     }
 }

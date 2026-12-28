@@ -26,6 +26,65 @@ enum MotoMath {
         return abs(degrees) <= 60 ? degrees : nil
     }
 
+    // GPS-only steady-turn estimate; a wrist-mounted IMU cannot measure motorcycle roll.
+    struct TurnSample {
+        let time: Date
+        let speed: Double // m/s
+        let course: Double
+        let courseAccuracy: Double
+        let speedAccuracy: Double
+    }
+
+    struct TurnEstimator {
+        private var samples: [TurnSample] = []
+        mutating func reset() { samples.removeAll() }
+
+        mutating func update(_ sample: TurnSample) -> Double? {
+            guard [sample.speed, sample.course, sample.courseAccuracy, sample.speedAccuracy].allSatisfy({ $0.isFinite }),
+                  (3...80).contains(sample.speed), (0..<360).contains(sample.course),
+                  (0...20).contains(sample.courseAccuracy), (0...4).contains(sample.speedAccuracy) else {
+                reset(); return nil
+            }
+            if let last = samples.last {
+                let dt = sample.time.timeIntervalSince(last.time)
+                if dt <= 0 { return nil }
+                if dt > 3.5 || abs(sample.speed - last.speed) / dt > 3 { reset() }
+            }
+            samples.append(sample)
+            samples.removeAll { sample.time.timeIntervalSince($0.time) > 6 }
+            guard samples.count >= 3, let first = samples.first else { return nil }
+            let duration = sample.time.timeIntervalSince(first.time)
+            guard duration >= 2 else { return nil }
+            var angles = [0.0]
+            for index in 1..<samples.count {
+                let delta = MotoMath.signedAngle(samples[index].course - samples[index - 1].course)
+                let dt = samples[index].time.timeIntervalSince(samples[index - 1].time)
+                guard abs(delta / dt) <= 50 else { reset(); return nil }
+                angles.append(angles[index - 1] + delta)
+            }
+            let times = samples.map { $0.time.timeIntervalSince(first.time) }
+            let count = Double(samples.count)
+            let meanTime = times.reduce(0, +) / count
+            let meanAngle = angles.reduce(0, +) / count
+            let denominator = times.reduce(0) { $0 + pow($1 - meanTime, 2) }
+            guard denominator > 0 else { return nil }
+            var numerator = 0.0
+            for i in times.indices { numerator += (times[i] - meanTime) * (angles[i] - meanAngle) }
+            let rate = numerator / denominator
+            let accuracy = samples.map(\.courseAccuracy).reduce(0, +) / count
+            let total = angles.last ?? 0
+            guard abs(total) >= max(5, 1.25 * accuracy), abs(rate) >= 0.8, abs(rate) <= 45,
+                  rate * total > 0 else { return nil }
+            // Reject oscillating headings and curves no longer consistent with the latest observation.
+            let residual = zip(times, angles).map { abs($0.1 - (meanAngle + rate * ($0.0 - meanTime))) }.max() ?? 0
+            let lastDelta = angles[angles.count - 1] - angles[angles.count - 2]
+            guard residual <= max(5, accuracy), lastDelta * rate > 0 else { return nil }
+            let averageSpeed = samples.map(\.speed).reduce(0, +) / count
+            let estimate = atan(averageSpeed * rate * .pi / 180 / MotoMath.gravity) * 180 / .pi
+            return abs(estimate) <= 60 ? estimate : nil
+        }
+    }
+
     struct Wind: Equatable {
         let head: Double // positive headwind; negative tailwind
         let lateral: Double // positive from right

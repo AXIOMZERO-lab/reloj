@@ -30,6 +30,7 @@ struct RideTelemetry: Codable, Equatable {
     private(set) var leanIntegral: Double = 0
     private(set) var speedSamples: Int = 0
     private(set) var leanSamples: Int = 0
+    private(set) var maxLean: Double? = nil
     private var lastTime: Date?
     private var lastSpeed: Double?
     private var lastLean: Double?
@@ -52,7 +53,7 @@ struct RideTelemetry: Codable, Equatable {
             }
         }
         if speed != nil { speedSamples += 1 }
-        if lean != nil { leanSamples += 1 }
+        if let lean { leanSamples += 1; maxLean = max(maxLean ?? 0, lean) }
         lastTime = time; lastSpeed = speed; lastLean = lean
     }
 

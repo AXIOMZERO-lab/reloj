@@ -14,6 +14,8 @@ struct TripSummary: Codable, Identifiable, Equatable {
         return duration > 0 ? distance / duration * 3.6 : nil
     }
     var averageLean: Double? { telemetry?.averageLean }
+    var maxLean: Double? { telemetry?.maxLean }
+    var leanSamples: Int? { telemetry?.leanSamples }
     var speedCoverage: Double? {
         guard let telemetry, let total = wallDuration ?? (duration > 0 ? duration : nil), total > 0 else { return nil }
         return min(1, max(0, telemetry.speedSeconds / total))

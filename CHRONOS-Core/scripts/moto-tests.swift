@@ -76,6 +76,37 @@ import Foundation
         check(near(trip.speedCoverage!, 2.0/60) && near(trip.averageLean!, 15), "coverage and summary")
         let roundtrip = try! JSONDecoder().decode(TripSummary.self, from: JSONEncoder().encode(trip))
         check(roundtrip == trip, "roundtrip statistics")
-        print("Telemetry, schedule, shortcut routing and ride statistics tests passed")
+        var turn = MotoMath.TurnEstimator()
+        var lean: Double?
+        for i in 0..<6 {
+            lean = turn.update(.init(time: issuedAt.addingTimeInterval(Double(i)), speed: 12,
+                                    course: Double((350 + 5 * i) % 360), courseAccuracy: 12, speedAccuracy: 2))
+        }
+        check((lean ?? 0) > 0, "multi-fix right turn crossing north")
+        lean = turn.update(.init(time: issuedAt.addingTimeInterval(30), speed: 12, course: 30, courseAccuracy: 8, speedAccuracy: 2))
+        check(lean == nil, "turn reset after gap")
+        turn.reset()
+        for i in 0..<6 {
+            lean = turn.update(.init(time: issuedAt.addingTimeInterval(Double(i)), speed: 12,
+                                    course: Double(40 - 5 * i), courseAccuracy: 12, speedAccuracy: 2))
+        }
+        check((lean ?? 0) < 0, "multi-fix left turn")
+        turn.reset()
+        for i in 0..<6 {
+            lean = turn.update(.init(time: issuedAt.addingTimeInterval(Double(i)), speed: 12,
+                                    course: Double(40 + i % 2), courseAccuracy: 12, speedAccuracy: 2))
+        }
+        check(lean == nil, "straight heading uncertainty")
+        check(ride.maxLean == 20, "maximum absolute lean")
+        var deletion = TripDeletion()
+        deletion.local([trip.id.uuidString])
+        check(!deletion.permits(trip.id) && deletion.pending.contains(trip.id.uuidString), "local tombstone")
+        var peer = TripDeletion()
+        peer.remote(Array(deletion.pending))
+        check(!peer.permits(trip.id) && peer.pending.isEmpty, "remote tombstone prevents resurrection")
+        deletion.acknowledge([trip.id.uuidString])
+        let restored = TripDeletion(deleted: Array(deletion.deleted), pending: Array(deletion.pending))
+        check(!restored.permits(trip.id) && restored.pending.isEmpty, "persistent acknowledged deletion")
+        print("Telemetry, turn estimates, deletion, schedule, shortcut routing and ride statistics tests passed")
     }
 }

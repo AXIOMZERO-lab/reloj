@@ -8,6 +8,7 @@ struct MotoPage: View {
     @EnvironmentObject private var appearance: ChronosAppearance
     let onHome: () -> Void
     let onSettings: () -> Void
+    @State private var completedTrip: TripSummary?
 
     private var angle: Int { MotoMath.normalizedRotation(appearance.rotation) }
     private var moving: Bool { (gps.speed ?? 0) > 3 }
@@ -28,6 +29,9 @@ struct MotoPage: View {
                 .rotationEffect(.degrees(Double(angle)))
                 .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
         }.background(Color.black)
+            .sheet(item: $completedTrip) { trip in
+                RideReportView(trip: trip).environmentObject(appearance)
+            }
     }
 
     private func dashboard(wide: Bool, width: CGFloat, height: CGFloat) -> some View {
@@ -120,7 +124,7 @@ struct MotoPage: View {
 
     private func leanPanel(compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text("INCL. EST.").font(.system(size: 8, weight: .semibold)).foregroundStyle(appearance.muted)
+            Text(gps.lean == nil ? "GIRO SIN DATO" : "INCL. EST.").font(.system(size: 8, weight: .semibold)).foregroundStyle(appearance.muted)
                 .lineLimit(1)
             HStack(spacing: 2) {
                 Text(gps.lean.map { metric(abs($0)) + "° " + ($0 > 0 ? "D" : "I") } ?? "—")
@@ -168,6 +172,7 @@ struct MotoPage: View {
                 link.saveTrip(trip)
                 gps.acknowledgeTrip(trip.id)
                 link.syncTrips()
+                completedTrip = trip
             }
             WKInterfaceDevice.current().play(.success)
         } else {
