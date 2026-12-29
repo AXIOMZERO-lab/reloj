@@ -58,7 +58,28 @@ private struct OrvexPhone: View {
             return DayDistance(day: day, km: (grouped[day] ?? []).reduce(0) { $0 + $1.distance / 1000 })
         }
     }
-    var body: some View {
+    private static let mapImportTypes: [UTType] = [
+        UTType(filenameExtension: "atlas") ?? .data,
+        UTType(filenameExtension: "places") ?? .data,
+        UTType(filenameExtension: "mbtiles") ?? .data,
+        UTType(filenameExtension: "gpx") ?? .xml,
+        UTType(filenameExtension: "routing") ?? .data
+    ]
+
+    private func handleImport(_ result: Result<URL, Error>) {
+        switch result {
+        case .success(let url):
+            if url.pathExtension.lowercased() == "gpx" {
+                link.importGuide(url)
+            } else {
+                link.importAtlas(url)
+            }
+        case .failure(let error):
+            importError = error.localizedDescription
+        }
+    }
+
+    private var tabs: some View {
         TabView(selection: $tab) {
             NavigationStack { page { dashboard } }
                 .tabItem { Label("Inicio", systemImage: "gauge.with.dots.needle.67percent") }.tag(0)
@@ -69,18 +90,20 @@ private struct OrvexPhone: View {
             NavigationStack { page { GaragePanel(store: garage, total: total, accent: accent) } }
                 .tabItem { Label("Moto", systemImage: "wrench.and.screwdriver") }.tag(3)
         }
-        .tint(accent)
-        .sheet(isPresented: $showSettings) { settings }
-        .sheet(item: $selected) { trip in
-            NavigationStack { RouteReport(trip: trip, link: link, accent: accent) }
-        }
-        .fileImporter(isPresented: $importer, allowedContentTypes: [UTType(filenameExtension: "atlas") ?? .data, UTType(filenameExtension: "places") ?? .data, UTType(filenameExtension: "mbtiles") ?? .data, UTType(filenameExtension: "gpx") ?? .xml, UTType(filenameExtension: "routing") ?? .data]) { result in
-            switch result {
-            case .success(let url):
-                if url.pathExtension.lowercased() == "gpx" { link.importGuide(url) } else { link.importAtlas(url) }
-            case .failure(let error): importError = error.localizedDescription
+    }
+
+    private var presentedTabs: some View {
+        tabs
+            .tint(accent)
+            .sheet(isPresented: $showSettings) { settings }
+            .sheet(item: $selected) { trip in
+                NavigationStack { RouteReport(trip: trip, link: link, accent: accent) }
             }
-        }
+            .fileImporter(isPresented: $importer, allowedContentTypes: Self.mapImportTypes, onCompletion: handleImport)
+    }
+
+    var body: some View {
+        presentedTabs
         .onAppear { link.syncDeletions() }
         .alert("¿Eliminar calles y lugares del iPhone?", isPresented: $removePlaces) {
             Button("Eliminar", role: .destructive) { link.removeLocalAtlas(.places) }
@@ -231,7 +254,22 @@ private struct OrvexPhone: View {
             if AtlasStore.installed { AtlasPhoneMap(link: link, accent: accent) }
             AtlasTransferPanel(link: link, sender: link.atlasSender, importError: importError,
                 onImport: { importer = true; importError = nil }, onRemove: { removeMap = true }, onRemovePlaces: { removePlaces = true })
-            VStack(alignment: .leading, spacing: 10) {
+            routePanel
+            Text("Recorridos").font(.headline)
+            if link.trips.filter({ ($0.routeCount ?? 0) > 0 }).isEmpty {
+                ContentUnavailableView("Sin rutas registradas", systemImage: "map")
+            }
+            ForEach(link.trips.filter { ($0.routeCount ?? 0) > 0 }) { trip in tripCard(trip) }
+        }
+    }
+    private func maneuverRow(_ item: AtlasGuide.Maneuver) -> some View {
+        let distance = metric(item.distance / 1000, decimals: 1)
+        let road = item.road.map { " · " + $0 } ?? ""
+        return Text(distance + " km · " + item.direction + road).font(.caption)
+    }
+
+    private var routePanel: some View {
+        VStack(alignment: .leading, spacing: 10) {
                 Label("Ruta", systemImage: "point.topleft.down.to.point.bottomright.curvepath").font(.headline)
                 if let guide = link.guide {
                     Text(guide.name).font(.subheadline)
@@ -241,8 +279,8 @@ private struct OrvexPhone: View {
                     }
                     if let maneuvers=guide.maneuvers, !maneuvers.isEmpty {
                         DisclosureGroup("Giros previstos") {
-                            ForEach(Array(maneuvers.enumerated()), id:\.offset) { item in
-                                Text(metric(item.element.distance/1000,decimals:1) + " km · " + item.element.direction + (item.element.road.map { " · " + $0 } ?? "")).font(.caption)
+                            ForEach(maneuvers.indices, id: \.self) { index in
+                                maneuverRow(maneuvers[index])
                             }
                         }
                     }
@@ -253,12 +291,6 @@ private struct OrvexPhone: View {
                 Button("Importar GPX") { importer = true }.buttonStyle(.bordered)
                 if !link.guideStatus.isEmpty { Text(link.guideStatus).font(.caption).foregroundStyle(.secondary) }
             }.orvCard()
-            Text("Recorridos").font(.headline)
-            if link.trips.filter({ ($0.routeCount ?? 0) > 0 }).isEmpty {
-                ContentUnavailableView("Sin rutas registradas", systemImage: "map")
-            }
-            ForEach(link.trips.filter { ($0.routeCount ?? 0) > 0 }) { trip in tripCard(trip) }
-        }
     }
     private var settings: some View {
         NavigationStack {
