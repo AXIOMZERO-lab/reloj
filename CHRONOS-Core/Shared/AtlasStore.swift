@@ -21,7 +21,7 @@ struct AtlasRoad: Sendable {
 }
 
 enum AtlasPackage: String, Codable, Sendable {
-    case roads, places, satellite, terrain
+    case roads, places, satellite, terrain, routing
     static let rasterPackages: [AtlasPackage] = [.satellite, .terrain]
     var isRaster: Bool { Self.rasterPackages.contains(self) }
     var filename: String {
@@ -30,6 +30,7 @@ enum AtlasPackage: String, Codable, Sendable {
         case .places: return "Colombia.places"
         case .satellite: return "Colombia.satellite.mbtiles"
         case .terrain: return "Colombia.terrain.mbtiles"
+        case .routing: return "Colombia.routing"
         }
     }
     var title: String {
@@ -38,12 +39,14 @@ enum AtlasPackage: String, Codable, Sendable {
         case .places: return "Calles y lugares"
         case .satellite: return "Satélite"
         case .terrain: return "Relieve"
+        case .routing: return "Navegación offline"
         }
     }
     static func from(filename: String) -> AtlasPackage? {
         let name = filename.lowercased()
         if name.hasSuffix(".atlas") { return .roads }
         if name.hasSuffix(".places") { return .places }
+        if name.hasSuffix(".routing") { return .routing }
         if name.hasSuffix(".satellite.mbtiles") { return .satellite }
         if name.hasSuffix(".terrain.mbtiles") { return .terrain }
         return nil
@@ -81,6 +84,17 @@ enum AtlasStore {
     static func validate(_ url: URL, package: AtlasPackage = .roads) throws {
         let db = try open(url)
         defer { sqlite3_close(db) }
+        if package == .routing {
+            var stmt: OpaquePointer?
+            defer { sqlite3_finalize(stmt) }
+            guard sqlite3_prepare_v2(db,"SELECT value FROM atlas_meta WHERE key='format'",-1,&stmt,nil)==SQLITE_OK,
+                  sqlite3_step(stmt)==SQLITE_ROW,let fmt=sqlite3_column_text(stmt,0),String(cString:fmt)=="chronos-routing-1" else { throw Failure.invalid }
+            var graph:OpaquePointer?
+            defer { sqlite3_finalize(graph) }
+            guard sqlite3_prepare_v2(db,"SELECT e.dst,e.way,n.lat,n.lon FROM edges e JOIN nodes n ON n.id=e.src JOIN node_bounds b ON b.id=n.id LIMIT 1",-1,&graph,nil)==SQLITE_OK,
+                  sqlite3_step(graph)==SQLITE_ROW else { throw Failure.invalid }
+            return
+        }
         if package.isRaster {
             guard let format = rasterMetadata(db, key: "format"), ["png","jpg","jpeg","webp"].contains(format.lowercased()),
                   let attribution = rasterMetadata(db, key: "attribution"), !attribution.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Failure.invalid }
@@ -214,6 +228,7 @@ enum AtlasStore {
         }
     }
 }
+
 
 
 

@@ -44,6 +44,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         pending: UserDefaults.standard.stringArray(forKey: "chronos.trips.deletePending.v1") ?? [])
     #if os(iOS)
     let atlasSender = AtlasSender()
+    private var routeWork: Task<Void, Never>?
     #endif
     private let session: WCSession? = WCSession.isSupported() ? .default : nil
 
@@ -304,6 +305,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     func removeLocalAtlas(_ package: AtlasPackage = .roads) {
+        guard !guideBusy else { return }
         #if os(iOS)
         guard atlasSender.plan == nil else { atlasStatus = "Cancela o termina el envío primero"; return }
         #else
@@ -329,6 +331,22 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     #if os(iOS)
+    func planGuide(from:AtlasRouter.Coordinate,to:AtlasRouter.Coordinate,preference:RoutePreference,name:String) {
+        guard !guideBusy,!atlasBusy,session?.outstandingFileTransfers.contains(where:{$0.file.metadata?["kind"] as? String=="atlasGuide"}) != true else{return}
+        guideBusy=true;guideStatus="Calculando ruta local…"
+        routeWork=Task { @MainActor in
+            let work=Task.detached(priority:.userInitiated) { try AtlasRouter.calculate(from:from,to:to,preference:preference,name:name) }
+            do {
+                let route=try await withTaskCancellationHandler(operation:{try await work.value},onCancel:{work.cancel()})
+                try Task.checkCancellation()
+                try route.save()
+                self.guide=route;self.guideStatus="Ruta calculada"
+            } catch is CancellationError { self.guideStatus="Cálculo cancelado" }
+            catch { self.guideStatus=error.localizedDescription }
+            self.guideBusy=false;self.routeWork=nil
+        }
+    }
+    func cancelRouteCalculation() { routeWork?.cancel() }
     func importGuide(_ url: URL) {
         guard !guideBusy, !atlasBusy, session?.outstandingFileTransfers.contains(where: { $0.file.metadata?["kind"] as? String == "atlasGuide" }) != true else { return }
         guideBusy = true; guideStatus = "Importando GPX…"
@@ -350,7 +368,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     }
     func importAtlas(_ url: URL) {
         guard let package = AtlasPackage.from(filename: url.lastPathComponent) else { atlasStatus = "Formato o nombre de mapa no reconocido"; return }
-        guard atlasSender.plan == nil, !atlasBusy, session?.outstandingFileTransfers.isEmpty != false else { return }
+        guard atlasSender.plan == nil, !atlasBusy, !guideBusy, session?.outstandingFileTransfers.isEmpty != false else { return }
         atlasBusy = true
         atlasStatus = "Validando e importando…"
         DispatchQueue.global(qos: .utility).async {
@@ -368,7 +386,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     func sendAtlas(_ package: AtlasPackage = .roads) {
-        guard !atlasBusy else { return }
+        guard !atlasBusy, package != .routing else { return }
         atlasSender.start(package)
     }
 
@@ -525,5 +543,6 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         }
     }
 }
+
 
 

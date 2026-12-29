@@ -74,7 +74,7 @@ private struct OrvexPhone: View {
         .sheet(item: $selected) { trip in
             NavigationStack { RouteReport(trip: trip, link: link, accent: accent) }
         }
-        .fileImporter(isPresented: $importer, allowedContentTypes: [UTType(filenameExtension: "atlas") ?? .data, UTType(filenameExtension: "places") ?? .data, UTType(filenameExtension: "mbtiles") ?? .data, UTType(filenameExtension: "gpx") ?? .xml]) { result in
+        .fileImporter(isPresented: $importer, allowedContentTypes: [UTType(filenameExtension: "atlas") ?? .data, UTType(filenameExtension: "places") ?? .data, UTType(filenameExtension: "mbtiles") ?? .data, UTType(filenameExtension: "gpx") ?? .xml, UTType(filenameExtension: "routing") ?? .data]) { result in
             switch result {
             case .success(let url):
                 if url.pathExtension.lowercased() == "gpx" { link.importGuide(url) } else { link.importAtlas(url) }
@@ -232,12 +232,24 @@ private struct OrvexPhone: View {
             AtlasTransferPanel(link: link, sender: link.atlasSender, importError: importError,
                 onImport: { importer = true; importError = nil }, onRemove: { removeMap = true }, onRemovePlaces: { removePlaces = true })
             VStack(alignment: .leading, spacing: 10) {
-                Label("Ruta de referencia", systemImage: "point.topleft.down.to.point.bottomright.curvepath").font(.headline)
+                Label("Ruta", systemImage: "point.topleft.down.to.point.bottomright.curvepath").font(.headline)
                 if let guide = link.guide {
                     Text(guide.name).font(.subheadline)
+                    if let meters=guide.routeMeters { Text(metric(meters/1000,decimals:1) + " km").font(.title2.bold()) }
+                    if let a=guide.originSnap,let b=guide.destinationSnap {
+                        Text("Ajuste al mapa · inicio " + metric(a) + " m · fin " + metric(b) + " m").font(.caption2).foregroundStyle(.secondary)
+                    }
+                    if let maneuvers=guide.maneuvers, !maneuvers.isEmpty {
+                        DisclosureGroup("Giros previstos") {
+                            ForEach(Array(maneuvers.enumerated()), id:\.offset) { item in
+                                Text(metric(item.element.distance/1000,decimals:1) + " km · " + item.element.direction + (item.element.road.map { " · " + $0 } ?? "")).font(.caption)
+                            }
+                        }
+                    }
                     Button("Enviar ruta al reloj") { link.sendGuide() }.buttonStyle(.borderedProminent)
                     Button("Quitar ruta del iPhone", role: .destructive) { link.clearGuide() }.font(.caption)
                 }
+                if link.guideBusy { ProgressView(); Button("Cancelar cálculo") { link.cancelRouteCalculation() }.font(.caption) }
                 Button("Importar GPX") { importer = true }.buttonStyle(.bordered)
                 if !link.guideStatus.isEmpty { Text(link.guideStatus).font(.caption).foregroundStyle(.secondary) }
             }.orvCard()
@@ -354,6 +366,11 @@ private struct AtlasTransferPanel: View {
                             .font(.caption).disabled(link.atlasBusy)
                     }
                 }
+                if AtlasStore.installed(.routing) {
+                    Text("Motor de rutas (iPhone) · " + AtlasStore.size(.routing)).font(.caption)
+                    Button("Eliminar grafo de rutas",role:.destructive) { removeRaster = .routing }
+                        .font(.caption).disabled(link.atlasBusy || link.guideBusy)
+                }
                 if link.atlasBusy { ProgressView() }
             }
 
@@ -369,5 +386,6 @@ private struct AtlasTransferPanel: View {
         } message: { Text("Se eliminan los bloques parciales cuando el reloj reciba la orden. No se elimina el mapa instalado.") }
     }
 }
+
 
 

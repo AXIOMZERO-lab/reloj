@@ -7,9 +7,18 @@ struct AtlasGuide: Codable, Sendable {
         let segment: Bool
         var valid: Bool { latitude.isFinite && longitude.isFinite && (-85...85).contains(latitude) && (-180...180).contains(longitude) }
     }
+    struct Maneuver: Codable, Sendable {
+        let distance: Double
+        let direction: String
+        let road: String?
+    }
     let id: UUID
     let name: String
     let points: [Point]
+    var maneuvers: [Maneuver]? = nil
+    var routeMeters: Double? = nil
+    var originSnap: Double? = nil
+    var destinationSnap: Double? = nil
     var valid: Bool { (2...30000).contains(points.count) && points.allSatisfy(\.valid) && !name.isEmpty && name.count <= 160 && points.dropFirst().contains { !$0.segment } }
     static var file: URL {
         RouteArchive.directory.deletingLastPathComponent().appendingPathComponent("AtlasGuide.json")
@@ -79,6 +88,7 @@ private final class GPXReader: NSObject, XMLParserDelegate {
 struct AtlasGuideMatch: Equatable {
     let deviation: Double
     let remaining: Double
+    var along: Double = 0
 }
 enum AtlasGuideMath {
     // Closest segment in local metric coordinates; never bridge breaks in GPX.
@@ -100,6 +110,7 @@ enum AtlasGuideMath {
             total += length
         }
         guard best.isFinite else { return nil }
-        return AtlasGuideMatch(deviation:best,remaining:max(0,total-along))
+        return AtlasGuideMatch(deviation:best,remaining:max(0,total-along),along:along)
     }
 }
+

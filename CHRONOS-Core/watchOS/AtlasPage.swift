@@ -18,6 +18,7 @@ struct AtlasPage: View {
     @State private var routeMatch: AtlasGuideMatch?
     @State private var offSamples = 0
     @State private var alerted = false
+    @State private var notifiedTurns = Set<Int>()
     @State private var selected: AtlasPlace?
     @State private var searchOpen = false
     @State private var layerOpen = false
@@ -182,7 +183,7 @@ struct AtlasPage: View {
                     if let guide = link.guide {
                         Text(guide.name).font(.caption)
                         Button(guiding ? "Detener seguimiento" : "Seguir ruta") {
-                            guiding.toggle(); offSamples = 0; alerted = false; routeMatch = nil
+                            guiding.toggle(); offSamples = 0; alerted = false; routeMatch = nil; notifiedTurns.removeAll()
                             if guiding { follow = true; if let location { center = location }; updateRoute() }
                             storage = false
                         }
@@ -235,7 +236,7 @@ struct AtlasPage: View {
         .onChange(of: location) { _, value in if follow, let value { center = value } }
         .onChange(of: gps.position?.timestamp) { _, _ in updateRoute() }
         .onChange(of: gps.goodSignal) { _, good in if !good { routeMatch = nil; offSamples = 0 } }
-        .onChange(of: link.guide?.id) { _, _ in guiding = false; routeMatch = nil; offSamples = 0; alerted = false }
+        .onChange(of: link.guide?.id) { _, _ in guiding = false; routeMatch = nil; offSamples = 0; alerted = false; notifiedTurns.removeAll() }
         .onChange(of: layer) { _, _ in raster = AtlasRasterResult(); features = [] }
         .task(id: requestKey) {
             guard AtlasStore.installed else { roads = []; labels = []; features = []; loading = false; return }
@@ -269,7 +270,15 @@ struct AtlasPage: View {
     private var routeStatus: String {
         guard let routeMatch else { return "Ruta · buscando GPS" }
         if offSamples >= 3 { return "Fuera de ruta · " + metric(routeMatch.deviation) + " m" }
+        if routeMatch.deviation<35, let next=nextManeuver(routeMatch.along) {
+            return next.1.direction + " · " + metric(max(0,next.1.distance-routeMatch.along)) + " m"
+        }
         return "Ruta · " + metric(routeMatch.remaining/1000, decimals: 1) + " km"
+    }
+    private func nextManeuver(_ along:Double)->(Int,AtlasGuide.Maneuver)? {
+        guard let turns=link.guide?.maneuvers else{return nil}
+        return turns.enumerated().first { $0.element.distance>=along }
+            .map { ($0.offset,$0.element) }
     }
     private func updateRoute() {
         guard guiding, let guide=link.guide, let fix=gps.position, gps.goodSignal,
@@ -279,7 +288,13 @@ struct AtlasPage: View {
         if routeMatch.deviation > max(50,fix.horizontalAccuracy*2) {
             offSamples=min(3,offSamples+1)
             if offSamples >= 3 && !alerted { alerted=true; WKInterfaceDevice.current().play(.notification) }
-        } else { offSamples=0; alerted=false }
+        } else {
+            offSamples=0; alerted=false
+            if fix.horizontalAccuracy<=20,routeMatch.deviation<25,let next=nextManeuver(routeMatch.along),
+               (20...100).contains(next.1.distance-routeMatch.along),notifiedTurns.insert(next.0).inserted {
+                WKInterfaceDevice.current().play(.notification)
+            }
+        }
     }
     private func control(_ icon: String, label: String, disabled: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -292,6 +307,7 @@ struct AtlasPage: View {
         }.buttonStyle(.plain).disabled(disabled).accessibilityLabel(label)
     }
 }
+
 
 
 

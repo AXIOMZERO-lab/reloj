@@ -1,0 +1,47 @@
+name: Build Colombia Offline Routing
+on:
+  workflow_dispatch:
+  push:
+    branches: [chronos-atlas]
+    paths:
+      - 'CHRONOS-Core/scripts/build_routing.py'
+      - 'CHRONOS-Core/scripts/test_routing*.py'
+      - '.github/workflows/atlas-routing.yml'
+permissions:
+  contents: read
+jobs:
+  routing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: CHRONOS-Core
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install OSM reader
+        run: pip install osmium
+      - name: Verify routing generator
+        run: |
+          python scripts/test_routing.py
+          python scripts/test_routing_osm.py
+      - name: Download OSM Colombia snapshot
+        run: |
+          mkdir -p atlas
+          curl --retry 5 --retry-delay 5 -fL https://download.geofabrik.de/south-america/colombia-latest.osm.pbf -o /tmp/colombia.osm.pbf
+      - name: Generate national routing database
+        run: |
+          python -u scripts/build_routing.py /tmp/colombia.osm.pbf atlas/Colombia.routing
+          sha256sum atlas/Colombia.routing
+          printf '%s\n' 'Data © OpenStreetMap contributors, ODbL 1.0' 'https://www.openstreetmap.org/copyright' 'Source: https://download.geofabrik.de/south-america/colombia.html' > atlas/ATTRIBUTION-routing.txt
+          rm -f /tmp/colombia.osm.pbf
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AXIORVAN-Colombia-Routing
+          path: |
+            CHRONOS-Core/atlas/Colombia.routing
+            CHRONOS-Core/atlas/ATTRIBUTION-routing.txt
+          retention-days: 14
+          if-no-files-found: error

@@ -49,6 +49,11 @@ jobs:
         run: |
           swiftc Shared/RouteArchive.swift Shared/AtlasGuide.swift scripts/guide-tests.swift -o /tmp/atlas-guide-tests
           /tmp/atlas-guide-tests
+      - name: Test offline routing and turn restrictions
+        run: |
+          python3 scripts/test_routing.py /tmp/atlas-route-test.routing
+          swiftc Shared/AtlasStore.swift Shared/RouteArchive.swift Shared/AtlasGuide.swift Shared/AtlasRouter.swift scripts/routing-tests.swift -lsqlite3 -o /tmp/atlas-routing-tests
+          /tmp/atlas-routing-tests /tmp/atlas-route-test.routing
       - name: Install XcodeGen
         run: |
           set -euo pipefail
@@ -71,15 +76,16 @@ jobs:
           mkdir -p dist/Payload
           ditto build/Build/Products/Release-iphoneos/CHRONOS.app dist/Payload/CHRONOS.app
           python3 scripts/validate.py dist/Payload/CHRONOS.app
-          (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload AXIORVAN-2.3-unsigned.ipa)
-          unzip -t dist/AXIORVAN-2.3-unsigned.ipa
-          shasum -a 256 dist/AXIORVAN-2.3-unsigned.ipa
+          (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload AXIORVAN-2.4-unsigned.ipa)
+          unzip -t dist/AXIORVAN-2.4-unsigned.ipa
+          shasum -a 256 dist/AXIORVAN-2.4-unsigned.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: AXIORVAN-2.3-unsigned
-          path: CHRONOS-Core/dist/AXIORVAN-2.3-unsigned.ipa
+          name: AXIORVAN-2.4-unsigned
+          path: CHRONOS-Core/dist/AXIORVAN-2.4-unsigned.ipa
           if-no-files-found: error
           retention-days: 7
+
 
 
 

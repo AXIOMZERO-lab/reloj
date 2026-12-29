@@ -17,6 +17,26 @@ struct AtlasPhoneMap: View {
     @State private var legend = false
     @State private var loading = false
     @State private var failed = false
+    @State private var planning = false
+    @State private var origin: AtlasRouter.Coordinate?
+    @State private var destination: AtlasRouter.Coordinate?
+    @State private var destinationName = "Destino"
+    @State private var preference = RoutePreference.balanced
+    @AppStorage("atlas.favorites.v1") private var favoriteData = Data()
+    private struct Favorite: Codable,Identifiable {
+        var id=UUID()
+        let name:String
+        let coordinate:AtlasRouter.Coordinate
+    }
+    private var favorites:[Favorite] { (try? JSONDecoder().decode([Favorite].self,from:favoriteData)) ?? [] }
+    private func saveFavorite() {
+        let current=Favorite(name:selected?.name ?? "Punto " + String(favorites.count+1),coordinate:AtlasRouter.Coordinate(center))
+        guard favorites.count<100 else{return}
+        favoriteData=(try? JSONEncoder().encode(favorites+[current])) ?? favoriteData
+    }
+    private func deleteFavorite(_ id:UUID) {
+        favoriteData=(try? JSONEncoder().encode(favorites.filter{$0.id != id})) ?? favoriteData
+    }
     private var radius: Double { AtlasPoint.world / pow(2,zoom) * 0.65 }
     private var requestKey: String {
         let step = radius/4
@@ -40,6 +60,20 @@ struct AtlasPhoneMap: View {
                     AtlasCartography.roads(roads, in: context, point: point, night: night, driving: layer == .driving)
                     AtlasLabelPainter.draw(labels,in:context,size:size,ink:.white,point:point,fontSize:11)
                     AtlasGuidePainter.draw(link.guide, in: context, point: point, color: .cyan)
+                    if planning {
+                        let cross=CGPoint(x:size.width/2,y:size.height/2)
+                        var cursor=Path();cursor.move(to:CGPoint(x:cross.x-9,y:cross.y));cursor.addLine(to:CGPoint(x:cross.x+9,y:cross.y))
+                        cursor.move(to:CGPoint(x:cross.x,y:cross.y-9));cursor.addLine(to:CGPoint(x:cross.x,y:cross.y+9))
+                        context.stroke(cursor,with:.color(.white),lineWidth:1.5)
+                        if let origin {
+                            let p=point(origin.point)
+                            context.fill(Path(ellipseIn:CGRect(x:p.x-6,y:p.y-6,width:12,height:12)),with:.color(.green))
+                        }
+                        if let destination {
+                            let p=point(destination.point)
+                            context.fill(Path(ellipseIn:CGRect(x:p.x-6,y:p.y-6,width:12,height:12)),with:.color(.orange))
+                        }
+                    }
                     if let selected {
                         let p=point(selected.point)
                         context.fill(Path(ellipseIn:CGRect(x:p.x-5,y:p.y-5,width:10,height:10)),with:.color(.orange))
@@ -49,7 +83,7 @@ struct AtlasPhoneMap: View {
                 .background(AtlasCartography.background(night: theme == "night" || layer == .night))
                 .clipShape(RoundedRectangle(cornerRadius:16))
                 .gesture(DragGesture(minimumDistance:3).onChanged { v in
-                    if dragOrigin == nil { dragOrigin = center }
+                    if dragOrigin == nil { dragOrigin = center; selected=nil }
                     guard let origin=dragOrigin else { return }
                     let units=2*radius/Double(max(1,min(geo.size.width,geo.size.height)))
                     center=AtlasPoint(x:min(AtlasPoint.world,max(0,origin.x-Double(v.translation.width)*units)),
@@ -73,6 +107,35 @@ struct AtlasPhoneMap: View {
                     }
                 }
             }.frame(height:320)
+            if AtlasStore.installed(.routing) {
+                Button(planning ? "Cerrar planificador" : "Planificar ruta offline",systemImage:"point.topleft.down.to.point.bottomright.curvepath") { planning.toggle() }
+                    .buttonStyle(.borderedProminent)
+                if planning {
+                    HStack {
+                        Button(origin == nil ? "Fijar origen" : "Cambiar origen") { origin=AtlasRouter.Coordinate(center) }.buttonStyle(.bordered)
+                        Button(destination == nil ? "Fijar destino" : "Cambiar destino") {
+                            destination=AtlasRouter.Coordinate(center);destinationName=selected?.name ?? "Destino"
+                        }.buttonStyle(.bordered)
+                    }
+                    Text("Desplaza el mapa o busca un lugar y fija cada punto en la cruz central.").font(.caption2).foregroundStyle(.secondary)
+                    Picker("Preferencia",selection:$preference) { ForEach(RoutePreference.allCases) { p in Text(p.title).tag(p) } }.pickerStyle(.segmented)
+                    Button("Calcular ruta") {
+                        if let origin,let destination { link.planGuide(from:origin,to:destination,preference:preference,name:destinationName) }
+                    }.buttonStyle(.borderedProminent).disabled(origin == nil || destination == nil || link.guideBusy || link.atlasBusy)
+                    if link.guideBusy { ProgressView(); Button("Cancelar") { link.cancelRouteCalculation() } }
+                    if !link.guideStatus.isEmpty { Text(link.guideStatus).font(.caption).foregroundStyle(.secondary) }
+                }
+            } else { Text("Importa Colombia.routing para calcular rutas.").font(.caption2).foregroundStyle(.secondary) }
+            DisclosureGroup("Favoritos") {
+                Button("Guardar centro del mapa",systemImage:"star") { saveFavorite() }
+                ForEach(favorites) { favorite in
+                    HStack {
+                        Button(favorite.name) { center=favorite.coordinate.point;zoom=16;selected=nil }
+                        Spacer()
+                        Button(role:.destructive){deleteFavorite(favorite.id)} label:{Image(systemName:"trash")}
+                    }
+                }
+            }
             DisclosureGroup("Leyenda", isExpanded: $legend) { AtlasMapLegend() }
             if let guide=link.guide, let first=guide.points.first {
                 Button("Ver ruta · " + guide.name) { center=AtlasPoint(latitude:first.latitude,longitude:first.longitude); zoom=14 }
@@ -125,5 +188,6 @@ struct AtlasPhoneMap: View {
         }.buttonStyle(.plain).accessibilityLabel(label)
     }
 }
+
 
 

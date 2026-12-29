@@ -65,3 +65,13 @@ La cartografía satelital detallada todavía requiere adquirir/procesar un mosai
 con licencia adecuada. No se inventan imágenes ni se descargan teselas prohibidas.
 La navegación GPX sigue disponible; el cálculo de ruta por calles y sus
 restricciones de circulación todavía requiere integrar un motor de ruteo.
+
+
+## Navegación offline 2.4
+- Importar `Colombia.routing` desde Archivos en el **iPhone**, junto al mapa vial existente. No se transfiere el grafo al reloj. La bitácora y los mapas existentes no cambian de formato.
+- En Atlas, abrir Planificar ruta offline, mover el mapa o buscar un lugar, fijar origen y destino, seleccionar preferencia y calcular. Enviar la ruta al reloj. Los favoritos guardan puntos locales.
+- El motor usa conexiones OSM, sentidos únicos y restricciones de giro por nodo; los accesos condicionales y las restricciones por vías intermedias se excluyen de forma conservadora. No garantiza que una vía esté abierta o apta para vehículos; las señales reales tienen prioridad. Las preferencias ponderan el firme y la categoría, no certifican pavimento.
+- El ajuste a la red puede alcanzar 500 m; se informa en el teléfono. El cálculo tiene límite de 55 s / 350.000 expansiones; para viajes extensos dividir en etapas. Los giros previstos se deducen de la geometría: no equivalen a instrucciones completas de voz ni incluyen todos los carriles, rotondas o señales.
+- En el reloj, iniciar seguimiento con GPS; se muestra el próximo giro y se avisa por vibración cerca de él cuando la precisión es suficiente. Si hay desvío, recalcular manualmente en el teléfono. La capa satelital detallada necesita un paquete MBTiles de una fuente con licencia offline; no está incluida en el grafo.
+
+Datos viales: © OpenStreetMap contributors (ODbL 1.0), https://www.openstreetmap.org/copyright.
