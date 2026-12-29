@@ -2,10 +2,27 @@ import Foundation
 import SQLite3
 
 enum AtlasLayer: String, CaseIterable, Identifiable {
-    case streets, driving
+    case streets, driving, satellite, hybrid, terrain
     var id: String { rawValue }
-    var title: String { self == .streets ? "Calles" : "Conducción" }
-    var symbol: String { self == .streets ? "map" : "road.lanes" }
+    var title: String {
+        switch self {
+        case .streets: return "Calles"
+        case .driving: return "Conducción"
+        case .satellite: return "Satélite"
+        case .hybrid: return "Híbrido"
+        case .terrain: return "Relieve"
+        }
+    }
+    var raster: AtlasPackage? {
+        switch self {
+        case .satellite, .hybrid: return .satellite
+        case .terrain: return .terrain
+        default: return nil
+        }
+    }
+    var showRoads: Bool { self != .satellite }
+    var showLabels: Bool { self == .streets || self == .hybrid || self == .terrain }
+    static var available: [Self] { allCases.filter { $0.raster.map { AtlasStore.installed($0) } ?? true } }
     func maxRoadKind(at zoom: Double) -> Int {
         if zoom <= 11 { return 2 }
         if zoom <= 13 { return 3 }
@@ -81,3 +98,4 @@ enum AtlasPlaces {
         }.prefix(35))
     }
 }
+

@@ -31,6 +31,8 @@ struct RideTelemetry: Codable, Equatable {
     private(set) var speedSamples: Int = 0
     private(set) var leanSamples: Int = 0
     private(set) var maxLean: Double? = nil
+    private(set) var movingSeconds: Double? = nil
+    private(set) var stationarySeconds: Double? = nil
     private var lastTime: Date?
     private var lastSpeed: Double?
     private var lastLean: Double?
@@ -46,6 +48,8 @@ struct RideTelemetry: Codable, Equatable {
             if dt > 0 && dt <= 10 {
                 if let previous = lastSpeed, let speed {
                     speedIntegral += (previous + speed) * 0.5 * dt; speedSeconds += dt
+                    if previous >= 3 && speed >= 3 { movingSeconds = (movingSeconds ?? 0) + dt }
+                    else if previous < 3 && speed < 3 { stationarySeconds = (stationarySeconds ?? 0) + dt }
                 }
                 if let previous = lastLean, let lean {
                     leanIntegral += (previous + lean) * 0.5 * dt; leanSeconds += dt
@@ -61,3 +65,4 @@ struct RideTelemetry: Codable, Equatable {
         lastTime = nil; lastSpeed = nil; lastLean = nil
     }
 }
+

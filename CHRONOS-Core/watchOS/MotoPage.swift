@@ -127,7 +127,7 @@ struct MotoPage: View {
 
     private func leanPanel(compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(gps.leanIsRecent ? "ÚLT. GIRO EST." : gps.lean == nil ? (gps.goodSignal ? "SIN GIRO FIABLE" : "SIN GPS") : "INCL. GPS EST.").font(.system(size: 9, weight: .semibold)).foregroundStyle(appearance.muted)
+            Text(gps.leanIsRecent ? "ÚLT. INCL. EST." : gps.lean == nil ? (gps.goodSignal ? "INCL. EST. · —" : "SIN GPS") : "INCL. GPS EST.").font(.system(size: 9, weight: .semibold)).foregroundStyle(appearance.muted)
                 .lineLimit(1)
             HStack(spacing: 2) {
                 Text(gps.lean.map { metric(abs($0)) + "° " + ($0 > 0 ? "D" : "I") } ?? "—")
@@ -222,3 +222,4 @@ private struct LeanIndicator: View {
         }.accessibilityHidden(true)
     }
 }
+

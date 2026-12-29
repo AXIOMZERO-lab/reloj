@@ -1,4 +1,12 @@
 import SwiftUI
+import UniformTypeIdentifiers
+private struct GPXDocument: FileDocument {
+    static var readableContentTypes: [UTType] { [UTType(filenameExtension:"gpx") ?? .xml] }
+    var data: Data
+    init(data:Data) { self.data=data }
+    init(configuration:ReadConfiguration) throws { data=configuration.file.regularFileContents ?? Data() }
+    func fileWrapper(configuration:WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents:data) }
+}
 
 struct RouteReport: View {
     let trip: TripSummary
@@ -7,6 +15,9 @@ struct RouteReport: View {
     @Environment(\.dismiss) private var dismiss
     @State private var samples: [RouteSample] = []
     @State private var roads: [AtlasRoad] = []
+    @State private var export = false
+    @State private var document: GPXDocument?
+    @State private var exportError: String?
 
     var body: some View {
         ScrollView {
@@ -14,6 +25,10 @@ struct RouteReport: View {
                 Text(trip.date.formatted(date: .long, time: .shortened)).foregroundStyle(.secondary)
                 Text(metric(trip.distance / 1000, decimals: 2) + " km").font(.system(size: 44, weight: .heavy, design: .rounded)).foregroundStyle(accent)
                 if !samples.isEmpty {
+                    Button("Exportar GPX", systemImage: "square.and.arrow.up") {
+                        document=GPXDocument(data:AtlasGuide.gpx(samples)); export=true
+                    }.buttonStyle(.bordered)
+                    if let exportError { Text(exportError).font(.caption) }
                     routeCanvas.frame(height: 270).clipShape(RoundedRectangle(cornerRadius: 16))
                     Text(roads.isEmpty ? "Trazado GPS · sin cartografía local" : "© OpenStreetMap contributors").font(.caption2).foregroundStyle(.secondary)
                 } else {
@@ -23,9 +38,17 @@ struct RouteReport: View {
                 HStack { value("Media GPS", metric(trip.averageSpeed, decimals: 1) + " km/h"); value("Ascenso", metric(trip.ascent) + " m") }
                 HStack { value("Incl. media est.", metric(trip.averageLean, decimals: 1) + "°"); value("Incl. máx. est.", metric(trip.maxLean, decimals: 1) + "°") }
                 if let coverage = trip.speedCoverage { value("Cobertura de velocidad", metric(100 * coverage) + "%") }
+                if let coverage = trip.leanCoverage { value("Cobertura de inclinación estimada", metric(100 * coverage) + "%") }
+                if let moving = trip.movingSeconds, let stopped = trip.stationarySeconds {
+                    HStack { value("En movimiento", clockDuration(moving)); value("Detenido", clockDuration(stopped)) }
+                }
             }.padding()
         }.navigationTitle("Recorrido")
         .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Cerrar") { dismiss() } } }
+        .fileExporter(isPresented:$export, document:document, contentType:GPXDocument.readableContentTypes[0],
+                      defaultFilename:"AXIORVAN-" + String(trip.id.uuidString.prefix(8))) { result in
+            if case .failure(let error)=result { exportError=error.localizedDescription }
+        }
         .task(id: link.routeRevision) {
             let id = trip.id
             let result = await Task.detached(priority: .utility) { RouteArchive.read(id) }.value
@@ -83,3 +106,4 @@ struct RouteReport: View {
         }.orvCard()
     }
 }
+

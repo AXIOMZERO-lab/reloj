@@ -1,5 +1,6 @@
 import SwiftUI
 import CoreLocation
+import WatchKit
 
 struct AtlasPage: View {
     @EnvironmentObject private var appearance: ChronosAppearance
@@ -11,10 +12,16 @@ struct AtlasPage: View {
     @State private var zoom = 14.0
     @AppStorage("atlas.layer.watch") private var layer: AtlasLayer = .streets
     @State private var labels = [AtlasPlace]()
+    @State private var raster = AtlasRasterResult()
+    @State private var guiding = false
+    @State private var routeMatch: AtlasGuideMatch?
+    @State private var offSamples = 0
+    @State private var alerted = false
     @State private var selected: AtlasPlace?
     @State private var searchOpen = false
     @State private var layerOpen = false
     @State private var confirmPlacesRemoval = false
+    @State private var removeRaster: AtlasPackage?
     @FocusState private var crownFocused: Bool
     @State private var storage = false
     @State private var openSettingsAfterStorage = false
@@ -44,6 +51,7 @@ struct AtlasPage: View {
                             CGPoint(x: Double(size.width)/2 + (p.x-center.x)*factor,
                                     y: Double(size.height)/2 + (p.y-center.y)*factor)
                         }
+                        AtlasRaster.paint(raster.tiles, in: ctx, point: point, factor: factor)
                         for kind in (1...5).reversed() {
                             var path = Path()
                             for road in roads where road.kind == kind {
@@ -54,6 +62,7 @@ struct AtlasPage: View {
                             ctx.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: kind < 3 ? (layer == .driving ? 2.8 : 1.8) : 0.8, lineCap: .round))
                         }
                         AtlasLabelPainter.draw(labels, in: ctx, size: size, ink: appearance.ink, point: point)
+                        AtlasGuidePainter.draw(link.guide, in: ctx, point: point, color: appearance.secondaryAccent)
                         if let selected {
                             let p = point(selected.point)
                             ctx.fill(Path(ellipseIn: CGRect(x:p.x-5,y:p.y-5,width:10,height:10)), with: .color(.orange))
@@ -109,13 +118,18 @@ struct AtlasPage: View {
                                 Spacer(minLength: 0)
                                 control("plus", label: "Acercar mapa", disabled: zoom >= 17) { zoom = min(17, zoom + 1); crownFocused = true }
                             }
-                            Text("© OpenStreetMap contributors").font(.system(size: 9))
+                            Text(raster.attribution.isEmpty ? "© OpenStreetMap contributors" : "© OSM · " + raster.attribution).font(.system(size: 8)).lineLimit(1).minimumScaleFactor(0.6)
                                 .foregroundStyle(appearance.ink)
                                 .padding(.horizontal, 4).background(appearance.surface.opacity(0.9), in: Capsule())
                         }.padding(3)
                     }
                     .overlay(alignment: .top) {
-                        if loading || (message != "Mapa offline" && message != "Esperando GPS") {
+                        if guiding {
+                            Text(routeStatus)
+                                .font(.system(size: 10, weight: .bold)).lineLimit(1).minimumScaleFactor(0.7)
+                                .padding(5).background(appearance.surface.opacity(0.94), in: Capsule())
+                                .padding(.top, 49).allowsHitTesting(false)
+                        } else if loading || (message != "Mapa offline" && message != "Esperando GPS") {
                             Text(loading ? "Cargando…" : message)
                                 .font(.system(size: 10, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.65)
                                 .foregroundStyle(appearance.ink)
@@ -162,6 +176,22 @@ struct AtlasPage: View {
                         Text("Calles y lugares · " + AtlasStore.size(.places)).font(.caption2)
                         Button("Eliminar calles y lugares", role: .destructive) { confirmPlacesRemoval = true }.disabled(link.atlasBusy)
                     } else { Text("Importa Colombia.places para ver nombres y buscar.").font(.caption2) }
+                    ForEach(AtlasPackage.rasterPackages, id: \.rawValue) { item in
+                        if AtlasStore.installed(item) {
+                            Text(item.title + " · " + AtlasStore.size(item)).font(.caption2)
+                            Button("Eliminar " + item.title.lowercased(), role: .destructive) { removeRaster = item }.disabled(link.atlasBusy)
+                        }
+                    }
+                    if !raster.attribution.isEmpty { Text(raster.attribution).font(.caption2) }
+                    if let guide = link.guide {
+                        Text(guide.name).font(.caption)
+                        Button(guiding ? "Detener seguimiento" : "Seguir ruta") {
+                            guiding.toggle(); offSamples = 0; alerted = false; routeMatch = nil
+                            if guiding { follow = true; if let location { center = location }; updateRoute() }
+                            storage = false
+                        }
+                        Button("Quitar ruta", role: .destructive) { guiding = false; link.clearGuide() }
+                    }
                     Button("Configuración") { openSettingsAfterStorage = true; storage = false }
                         .disabled(gps.recording || (gps.speed ?? 0) > 3)
                     if AtlasStore.installed {
@@ -174,6 +204,10 @@ struct AtlasPage: View {
                     }
                     Button("Cerrar") { storage = false }
                 }
+            }
+            .alert("¿Eliminar capa?", isPresented: Binding(get: { removeRaster != nil }, set: { if !$0 { removeRaster = nil } })) {
+                Button("Eliminar", role: .destructive) { if let item = removeRaster { link.removeLocalAtlas(item) }; removeRaster = nil }
+                Button("Cancelar", role: .cancel) { removeRaster = nil }
             }
             .alert("¿Eliminar calles y lugares?", isPresented: $confirmPlacesRemoval) {
                 Button("Eliminar", role: .destructive) { link.removeLocalAtlas(.places) }
@@ -189,7 +223,7 @@ struct AtlasPage: View {
             } message: { Text("Libera " + AtlasStore.size + " del reloj. Los viajes no se borran.") }
         }
         .confirmationDialog("Capas", isPresented: $layerOpen, titleVisibility: .visible) {
-            ForEach(AtlasLayer.allCases) { item in
+            ForEach(AtlasLayer.available) { item in
                 Button(item.title + (item == layer ? " ✓" : "")) { layer = item; crownFocused = true }
             }
             if AtlasStore.installed(.places) { Button("Buscar") { searchOpen = true } }
@@ -201,31 +235,53 @@ struct AtlasPage: View {
         }
         .onAppear { if let location { center = location } }
         .onChange(of: location) { _, value in if follow, let value { center = value } }
+        .onChange(of: gps.position?.timestamp) { _, _ in updateRoute() }
+        .onChange(of: gps.goodSignal) { _, good in if !good { routeMatch = nil; offSamples = 0 } }
+        .onChange(of: link.guide?.id) { _, _ in guiding = false; routeMatch = nil; offSamples = 0; alerted = false }
+        .onChange(of: layer) { _, _ in raster = AtlasRasterResult() }
         .task(id: requestKey) {
             guard AtlasStore.installed else { roads = []; labels = []; loading = false; return }
+            if !AtlasLayer.available.contains(layer) { layer = .streets; return }
             loading = true
             do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
             guard !Task.isCancelled else { return }
             let c = center, r = radius * 2, z = zoom, k = layer.maxRoadKind(at: zoom)
-            let showLabels = layer == .streets && AtlasStore.installed(.places)
+            let showLabels = layer.showLabels && AtlasStore.installed(.places)
+            let package = layer.raster, showRoads = layer.showRoads
             let work = Task.detached(priority: .utility) {
-                let roads = try AtlasStore.roads(center: c, radius: r, kind: k)
+                let roads = showRoads ? try AtlasStore.roads(center: c, radius: r, kind: k) : []
                 let places = showLabels ? ((try? AtlasPlaces.labels(center: c, radius: r, zoom: z)) ?? []) : []
-                return (roads, places)
+                let imagery = try package.map { try AtlasRaster.read($0, center: c, radius: r, zoom: z) } ?? AtlasRasterResult()
+                return (roads, places, imagery)
             }
             do {
                 let result = try await withTaskCancellationHandler(operation: { try await work.value }, onCancel: { work.cancel() })
                 guard !Task.isCancelled else { return }
-                roads = result.0; labels = result.1
-                message = result.0.isEmpty ? "Sin vías en esta zona" : result.0.count >= 9001 ? "Acerca para ver más vías" : "Mapa offline"
+                roads = result.0; labels = result.1; raster = result.2
+                message = package != nil && result.2.tiles.isEmpty ? "Sin imágenes en esta zona" : !showRoads ? "Mapa offline" : result.0.isEmpty ? "Sin vías en esta zona" : result.0.count >= 9001 ? "Acerca para ver más vías" : "Mapa offline"
             } catch {
                 guard !Task.isCancelled else { return }
-                roads = []; labels = []; message = "Error de lectura"
+                roads = []; labels = []; raster = AtlasRasterResult(); message = "Error de lectura"
             }
             loading = false
         }
     }
 
+    private var routeStatus: String {
+        guard let routeMatch else { return "Ruta · buscando GPS" }
+        if offSamples >= 3 { return "Fuera de ruta · " + metric(routeMatch.deviation) + " m" }
+        return "Ruta · " + metric(routeMatch.remaining/1000, decimals: 1) + " km"
+    }
+    private func updateRoute() {
+        guard guiding, let guide=link.guide, let fix=gps.position, gps.goodSignal,
+              fix.horizontalAccuracy >= 0, fix.horizontalAccuracy <= 35 else { routeMatch=nil; offSamples=0; return }
+        routeMatch=AtlasGuideMath.match(guide.points,latitude:fix.coordinate.latitude,longitude:fix.coordinate.longitude)
+        guard let routeMatch else { return }
+        if routeMatch.deviation > max(50,fix.horizontalAccuracy*2) {
+            offSamples=min(3,offSamples+1)
+            if offSamples >= 3 && !alerted { alerted=true; WKInterfaceDevice.current().play(.notification) }
+        } else { offSamples=0; alerted=false }
+    }
     private func control(_ icon: String, label: String, disabled: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon).font(.system(size: 17, weight: .semibold))
@@ -237,4 +293,5 @@ struct AtlasPage: View {
         }.buttonStyle(.plain).disabled(disabled).accessibilityLabel(label)
     }
 }
+
 

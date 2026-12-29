@@ -8,8 +8,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "2.1"
-    CURRENT_PROJECT_VERSION: "15"
+    MARKETING_VERSION: "2.2"
+    CURRENT_PROJECT_VERSION: "16"
     CODE_SIGN_STYLE: Automatic
 targets:
   CHRONOS:
@@ -89,4 +89,5 @@ schemes:
       config: Debug
     archive:
       config: Release
+
 

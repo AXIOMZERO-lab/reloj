@@ -8,6 +8,13 @@ struct ServiceRecord: Codable, Identifiable {
     var at: Double // AXIORVAN kilometers at completion
     var date: Date
 }
+struct MaintenanceEvent: Codable, Identifiable {
+    var id = UUID()
+    let name: String
+    let date: Date
+    let odometer: Double?
+    let trackedKm: Double
+}
 struct FuelRecord: Codable, Identifiable {
     var id = UUID()
     var liters: Double
@@ -22,6 +29,7 @@ final class GarageStore: ObservableObject {
         var recordedAtCalibration: Double = 0
         var services: [ServiceRecord] = []
         var fuel: [FuelRecord] = []
+        var maintenanceHistory: [MaintenanceEvent]? = nil
     }
     private let key = "orvex.garage.v1"
     @Published private(set) var state: State
@@ -31,6 +39,7 @@ final class GarageStore: ObservableObject {
     var vehicle: String { state.vehicle }
     var services: [ServiceRecord] { state.services }
     var fuel: [FuelRecord] { state.fuel }
+    var maintenanceHistory: [MaintenanceEvent] { state.maintenanceHistory ?? [] }
     func odometer(_ total: Double) -> Double? { state.baseline.map { $0 + total - state.recordedAtCalibration } }
     func remaining(_ service: ServiceRecord, total: Double) -> Double { service.interval - (total - service.at) }
     private func update(_ next: State) {
@@ -52,8 +61,11 @@ final class GarageStore: ObservableObject {
     func complete(_ id: UUID, total: Double) {
         var next = state
         guard let i = next.services.firstIndex(where: { $0.id == id }) else { return }
-        next.services[i].at = total; next.services[i].date = Date(); update(next)
+        let event=MaintenanceEvent(name:next.services[i].name,date:Date(),odometer:odometer(total),trackedKm:total)
+        next.maintenanceHistory=(next.maintenanceHistory ?? []) + [event]
+        next.services[i].at = total; next.services[i].date = event.date; update(next)
     }
+    func removeMaintenanceEvent(_ id: UUID) { var next=state; next.maintenanceHistory?.removeAll { $0.id == id }; update(next) }
     func removeService(_ id: UUID) { var next = state; next.services.removeAll { $0.id == id }; update(next) }
     func addFuel(liters: Double, cost: Double, total: Double) {
         guard liters.isFinite, liters > 0, cost.isFinite, cost >= 0 else { return }
@@ -71,6 +83,7 @@ struct GaragePanel: View {
     @State private var addFuel = false
     @State private var completeService: ServiceRecord?
     @State private var removeService: ServiceRecord?
+    @State private var removeEvent: MaintenanceEvent?
     @State private var name = ""
     @State private var value = ""
     @State private var interval = ""
@@ -103,7 +116,7 @@ struct GaragePanel: View {
                     HStack {
                         Text(service.name).font(.headline)
                         Spacer()
-                        Text(remaining <= 0 ? "Vencido" : metric(remaining) + " km").font(.subheadline.bold()).foregroundStyle(remaining <= 0 ? Color.orange : accent)
+                        Text(remaining <= 0 ? "Vencido" : remaining <= service.interval*0.15 ? "Próximo · " + metric(remaining) + " km" : metric(remaining) + " km").font(.subheadline.bold()).foregroundStyle(remaining <= service.interval*0.15 ? Color.orange : accent)
                     }
                     ProgressView(value: min(1, max(0, 1 - remaining / service.interval))).tint(remaining <= 0 ? .orange : accent)
                     HStack {
@@ -113,6 +126,21 @@ struct GaragePanel: View {
                         Button(role: .destructive) { removeService = service } label: { Image(systemName: "trash").frame(width: 35, height: 35) }.buttonStyle(.plain)
                     }
                 }.orvCard()
+            }
+            if !store.maintenanceHistory.isEmpty {
+                Text("Historial de mantenimiento").font(.headline)
+                ForEach(store.maintenanceHistory.reversed()) { event in
+                    HStack {
+                        VStack(alignment:.leading,spacing:4) {
+                            Text(event.name).font(.headline)
+                            Text(event.date.formatted(date:.abbreviated,time:.omitted) + " · " + metric(event.odometer ?? event.trackedKm,decimals:1) + " km")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button(role:.destructive) { removeEvent=event } label: { Image(systemName:"trash").frame(width:44,height:44) }
+                            .buttonStyle(.plain)
+                    }.orvCard()
+                }
             }
             HStack {
                 Text("Combustible").font(.headline)
@@ -155,7 +183,10 @@ struct GaragePanel: View {
         .sheet(isPresented: $addService) {
             NavigationStack {
                 Form {
-                    TextField("Servicio (p. ej. aceite)", text: $name)
+                    TextField("Servicio", text: $name)
+                    Menu("Elegir servicio") {
+                        ForEach(["Aceite","Filtro de aire","Cadena","Llantas","Frenos","Bujía"],id:\.self) { item in Button(item) { name=item } }
+                    }
                     TextField("Intervalo (km)", text: $interval).keyboardType(.decimalPad)
                     TextField("Km desde el último servicio", text: $since).keyboardType(.decimalPad)
                 }.navigationTitle("Mantenimiento")
@@ -180,9 +211,14 @@ struct GaragePanel: View {
             Button("Registrar") { if let item = completeService { store.complete(item.id, total: total) }; completeService = nil }
             Button("Cancelar", role: .cancel) { completeService = nil }
         } message: { Text("Reinicia el intervalo de este servicio.") }
+        .alert("¿Eliminar registro?", isPresented: Binding(get: { removeEvent != nil }, set: { if !$0 { removeEvent = nil } })) {
+            Button("Eliminar", role:.destructive) { if let event=removeEvent { store.removeMaintenanceEvent(event.id) }; removeEvent=nil }
+            Button("Cancelar",role:.cancel) { removeEvent=nil }
+        }
         .alert("¿Eliminar mantenimiento?", isPresented: Binding(get: { removeService != nil }, set: { if !$0 { removeService = nil } })) {
             Button("Eliminar", role: .destructive) { if let item = removeService { store.removeService(item.id) }; removeService = nil }
             Button("Cancelar", role: .cancel) { removeService = nil }
         }
     }
 }
+

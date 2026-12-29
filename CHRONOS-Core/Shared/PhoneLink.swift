@@ -9,6 +9,9 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     @Published private(set) var log: [String] = []
     @Published private(set) var trips: [TripSummary] = []
     @Published private(set) var routeRevision = 0
+    @Published private(set) var guide = AtlasGuide.read()
+    @Published private(set) var guideStatus = ""
+    @Published private(set) var guideBusy = false
     private let routeAckKey = "chronos.routes.ack.v1"
     private var routeAcknowledged = Set(UserDefaults.standard.stringArray(forKey: "chronos.routes.ack.v1") ?? [])
     @Published private(set) var syncStatus = "Sin sesiones"
@@ -209,6 +212,10 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
         let kind = userInfo["kind"] as? String
         #if os(iOS)
+        if kind == "guideAck", let id = userInfo["id"] as? String {
+            onMain { if self.guide?.id.uuidString == id { self.guideStatus = "Ruta disponible en el reloj" } }
+            return
+        }
         if kind == "atlasBlockAck" {
             onMain { self.atlasSender.acknowledge(userInfo) }
             return
@@ -290,6 +297,12 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         #endif
     }
 
+    func clearGuide() {
+        guard !guideBusy, session?.outstandingFileTransfers.contains(where: { $0.file.metadata?["kind"] as? String == "atlasGuide" }) != true else { return }
+        do { try AtlasGuide.remove(); guide = nil; guideStatus = "" }
+        catch { guideStatus = error.localizedDescription }
+    }
+
     func removeLocalAtlas(_ package: AtlasPackage = .roads) {
         #if os(iOS)
         guard atlasSender.plan == nil else { atlasStatus = "Cancela o termina el envío primero"; return }
@@ -316,8 +329,27 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     #if os(iOS)
+    func importGuide(_ url: URL) {
+        guard !guideBusy, !atlasBusy, session?.outstandingFileTransfers.contains(where: { $0.file.metadata?["kind"] as? String == "atlasGuide" }) != true else { return }
+        guideBusy = true; guideStatus = "Importando GPX…"
+        DispatchQueue.global(qos: .utility).async {
+            let scoped=url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let value=try AtlasGuide.importGPX(url)
+                try value.save()
+                self.onMain { self.guide=value; self.guideBusy=false; self.guideStatus="Ruta importada" }
+            } catch { self.onMain { self.guideBusy=false; self.guideStatus="GPX inválido o demasiado grande" } }
+        }
+    }
+    func sendGuide() {
+        guard !guideBusy, let guide, let session, session.activationState == .activated, session.isPaired,
+              session.isWatchAppInstalled, session.outstandingFileTransfers.isEmpty, atlasSender.plan == nil else { guideStatus="Espera la conexión y el fin de otras transferencias"; return }
+        session.transferFile(AtlasGuide.file, metadata:["kind":"atlasGuide","id":guide.id.uuidString])
+        guideStatus="Ruta en cola"
+    }
     func importAtlas(_ url: URL) {
-        let package: AtlasPackage = url.pathExtension.lowercased() == "places" ? .places : .roads
+        guard let package = AtlasPackage.from(filename: url.lastPathComponent) else { atlasStatus = "Formato o nombre de mapa no reconocido"; return }
         guard atlasSender.plan == nil, !atlasBusy, session?.outstandingFileTransfers.isEmpty != false else { return }
         atlasBusy = true
         atlasStatus = "Validando e importando…"
@@ -341,6 +373,10 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
+        if fileTransfer.file.metadata?["kind"] as? String == "atlasGuide" {
+            if error != nil { onMain { self.guideStatus="Error de envío; vuelve a enviar" } }
+            return
+        }
         onMain { self.atlasSender.finished(fileTransfer, error: error) }
     }
     func session(_ session: WCSession, didReceive file: WCSessionFile) {
@@ -376,6 +412,14 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         }
     }
     func session(_ session: WCSession, didReceive file: WCSessionFile) {
+        if file.metadata?["kind"] as? String == "atlasGuide" {
+            do {
+                let value=try AtlasGuide.receive(file.fileURL)
+                onMain { self.guide=value; self.guideStatus="Ruta recibida" }
+                session.transferUserInfo(["kind":"guideAck","id":value.id.uuidString])
+            } catch { onMain { self.guideStatus="Ruta inválida" } }
+            return
+        }
         guard file.metadata?["kind"] as? String == "atlasBlock",
               let data = file.metadata?["block"] as? Data,
               let block = try? JSONDecoder().decode(AtlasBlock.self, from: data) else { return }
@@ -481,4 +525,5 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         }
     }
 }
+
 

@@ -10,3 +10,34 @@ Source and license: © OpenStreetMap contributors, ODbL 1.0, https://www.openstr
 
 ## 1.10 transfer protocol
 Phone sends one 8 MiB logical block at a time, compressed with LZFSE where beneficial, with a SHA-256 of the decoded bytes. The Watch stores a single partial file with an atomic checkpoint and acknowledges each verified block; final publication uses a validated SQLite file replacement. Progress is based on acknowledged bytes plus current system transfer progress; time remaining is estimated from recent acknowledgements, not guaranteed. Pause finishes the active block. Resume retries from the last acknowledged block; duplicate blocks are acknowledged without appending twice. Cancel enqueues cleanup on the Watch, including while disconnected; partial download can also be cleared on the Watch. The installed map is never removed by transfer cancellation. Interrupted temporary imports and uncommitted partial tails are cleaned on startup. Original ZIP/files in the Files app remain user-controlled. Both devices need 1.10 or later for the new protocol. Physical testing of connection loss, reinstallation, space checks, and background scheduling remains necessary.
+
+
+## AXIORVAN 2.2 — capas y rutas de referencia
+
+El mapa vial Colombia.atlas y el índice Colombia.places no cambian de formato.
+Para mostrar imágenes reales sin conexión se pueden importar paquetes MBTiles 1.3
+de teselas JPG, PNG o WebP con coordenadas TMS y metadatos de atribución.
+Nombres: Colombia.satellite.mbtiles para Satélite/Híbrido y
+Colombia.terrain.mbtiles para Relieve. Las capas aparecen solo si están instaladas.
+La resolución y cobertura dependen de los datos reales del paquete; no se incluyen
+imágenes nacionales en el IPA. Usar fuentes con licencia de redistribución
+(p. ej. Copernicus Sentinel y DEM, con atribución y condiciones por producto).
+Se admite un paquete de cada tipo y se reemplaza solo ese archivo al importar otro.
+No descargar masivamente teselas de servidores que prohíben uso offline.
+
+Para construir un paquete a partir de un GeoTIFF RGB georreferenciado y autorizado,
+GDAL permite reproyectar a EPSG:3857 con gdalwarp y crear MBTiles con gdal_translate.
+El relieve debe estar previamente renderizado como sombreado del DEM, no importar
+alturas brutas como fotografías. Crear pirámides con gdaladdo y agregar metadata
+de atribución (fuente, licencia y fecha). Confirmar el tamaño antes de enviar al reloj.
+Documentación: https://github.com/mapbox/mbtiles-spec/blob/master/1.3/spec.md
+
+La ruta de referencia se importa como GPX desde el iPhone, se envía al reloj,
+y puede seguirse localmente, con distancia aproximada restante sobre el trazado
+y aviso de desvío cuando tres posiciones GPS fiables superan el umbral.
+No calcula rutas por calles ni instrucciones giro a giro; no une segmentos
+separados y puede mostrar un segmento alternativo cercano en rutas que se cruzan.
+El archivo de guía se guarda aparte de la bitácora y se puede quitar por dispositivo.
+También se pueden exportar los recorridos registrados como GPX.
+Pruebas físicas pendientes: instalación, visualización de MBTiles reales,
+sincronización de GPX, rendimiento y cobertura GPS durante suspensión.

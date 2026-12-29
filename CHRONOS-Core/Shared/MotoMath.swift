@@ -90,12 +90,13 @@ enum MotoMath {
     // The previous sample's uncertainty also contributes to the acceptance gate.
     struct LiveLean {
         private var previous: TurnSample?
+        private var recent: [TurnSample] = []
         private(set) var value: Double?
         private(set) var timestamp: Date?
         private(set) var isRecent = false
 
         mutating func reset() {
-            previous = nil; value = nil; timestamp = nil; isRecent = false
+            previous = nil; recent.removeAll(); value = nil; timestamp = nil; isRecent = false
         }
 
         mutating func expire(now: Date) {
@@ -120,7 +121,24 @@ enum MotoMath {
                     speedAccuracy: max(old.speedAccuracy, sample.speedAccuracy),
                     previousSpeed: old.speed)
             }
-            if let estimate = confirmed ?? quick {
+            if let old, sample.time.timeIntervalSince(old.time) <= 0 || sample.time.timeIntervalSince(old.time) > 3.5 { recent.removeAll() }
+            recent.append(sample)
+            recent.removeAll { sample.time.timeIntervalSince($0.time) > 3.5 }
+            // Use direction-consistent 2–3 second changes when pointwise uncertainty is too large.
+            var shortEstimate: Double?
+            if recent.count >= 3, let first=recent.first {
+                let dt=sample.time.timeIntervalSince(first.time)
+                let change=MotoMath.signedAngle(sample.course-first.course)
+                let uncertainty=max(first.courseAccuracy,sample.courseAccuracy)
+                let deltas=zip(recent.dropFirst(),recent).map { MotoMath.signedAngle($0.0.course-$0.1.course) }
+                if dt >= 1.5, dt <= 3.5, abs(change) >= max(5,uncertainty*1.5),
+                   abs(change/dt) <= 45, abs(sample.speed-first.speed)/dt <= 2,
+                   deltas.allSatisfy({ abs($0) < 2 || $0*change > 0 }) {
+                    let angle=atan(sample.speed*change/dt * .pi/180 / MotoMath.gravity)*180 / .pi
+                    if abs(angle) <= 60 { shortEstimate=angle }
+                }
+            }
+            if let estimate = confirmed ?? quick ?? shortEstimate {
                 value = estimate; timestamp = sample.time
                 isRecent = now.timeIntervalSince(sample.time) > 2
             } else if let timestamp, MotoMath.fresh(timestamp, now: now, limit: 4) {
@@ -185,3 +203,4 @@ enum MotoMath {
         [0, 90, 180, 270].contains(degrees) ? degrees : 0
     }
 }
+

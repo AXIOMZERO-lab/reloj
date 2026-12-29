@@ -140,6 +140,12 @@ import Foundation
         liveLean.update(second, horizontalAccuracy: 10, confirmed: 20, now: second.time)
         liveLean.update(straight, horizontalAccuracy: 60, confirmed: 20, now: straight.time)
         check(liveLean.value == nil, "poor GPS clears live lean")
+        liveLean.reset()
+        for i in 0..<3 {
+            let mid = MotoMath.TurnSample(time:issuedAt.addingTimeInterval(Double(i)), speed:12, course:Double(30+i*6), courseAccuracy:7, speedAccuracy:1)
+            liveLean.update(mid,horizontalAccuracy:10,confirmed:nil,now:mid.time)
+        }
+        check((liveLean.value ?? 0) > 0 && !liveLean.isRecent, "short consistent live turn")
         check(ride.maxLean == 20, "maximum absolute lean")
         var deletion = TripDeletion()
         deletion.local([trip.id.uuidString])
@@ -178,3 +184,4 @@ import Foundation
         print("Telemetry, deletion, odometer, GPS batch quality, shortcut and widget routing tests passed")
     }
 }
+

@@ -8,6 +8,7 @@ struct AtlasPhoneMap: View {
     @State private var zoom = 14.0
     @State private var roads = [AtlasRoad]()
     @State private var labels = [AtlasPlace]()
+    @State private var raster = AtlasRasterResult()
     @State private var selected: AtlasPlace?
     @State private var dragOrigin: AtlasPoint?
     @State private var search = false
@@ -21,8 +22,8 @@ struct AtlasPhoneMap: View {
     var body: some View {
         VStack(alignment: .leading,spacing: 10) {
             Picker("Capas",selection: $layer) {
-                ForEach(AtlasLayer.allCases) { item in Text(item.title).tag(item) }
-            }.pickerStyle(.segmented)
+                ForEach(AtlasLayer.available) { item in Text(item.title).tag(item) }
+            }.pickerStyle(.menu)
             GeometryReader { geo in
                 Canvas { context,size in
                     let factor = Double(min(size.width,size.height))/(2*radius)
@@ -30,6 +31,7 @@ struct AtlasPhoneMap: View {
                         CGPoint(x:Double(size.width)/2+(p.x-center.x)*factor,
                                 y:Double(size.height)/2+(p.y-center.y)*factor)
                     }
+                    AtlasRaster.paint(raster.tiles, in: context, point: point, factor: factor)
                     for kind in (1...5).reversed() {
                         var path = Path()
                         for road in roads where road.kind == kind {
@@ -39,6 +41,7 @@ struct AtlasPhoneMap: View {
                         context.stroke(path,with:.color(colors[kind-1]),style:StrokeStyle(lineWidth:kind <= 2 ? (layer == .driving ? 3 : 2) : 1,lineCap:.round))
                     }
                     AtlasLabelPainter.draw(labels,in:context,size:size,ink:.white,point:point,fontSize:11)
+                    AtlasGuidePainter.draw(link.guide, in: context, point: point, color: .cyan)
                     if let selected {
                         let p=point(selected.point)
                         context.fill(Path(ellipseIn:CGRect(x:p.x-5,y:p.y-5,width:10,height:10)),with:.color(.orange))
@@ -66,10 +69,15 @@ struct AtlasPhoneMap: View {
                         .background(.black.opacity(0.8),in:Capsule()).padding(8)
                 }
                 .overlay(alignment:.topLeading) {
-                    Text(loading ? "Cargando…" : failed ? "Error de lectura" : roads.isEmpty ? "Sin vías" : "OFFLINE")
+                    Text(loading ? "Cargando…" : failed ? "Error de lectura" : layer.raster != nil && raster.tiles.isEmpty ? "Sin imágenes" : layer.showRoads && roads.isEmpty ? "Sin vías" : "●")
                         .font(.caption2.bold()).padding(6).background(.black.opacity(0.8),in:Capsule()).padding(8)
                 }
             }.frame(height:320)
+            if let guide=link.guide, let first=guide.points.first {
+                Button("Ver ruta · " + guide.name) { center=AtlasPoint(latitude:first.latitude,longitude:first.longitude); zoom=14 }
+                    .font(.caption)
+            }
+            if !raster.attribution.isEmpty { Text(raster.attribution).font(.caption2).foregroundStyle(.secondary) }
             if let selected { Label(selected.name,systemImage:"mappin.circle").font(.subheadline) }
             if !AtlasStore.installed(.places) {
                 Text("Importa Colombia.places para buscar y ver nombres.").font(.caption).foregroundStyle(.secondary)
@@ -83,23 +91,27 @@ struct AtlasPhoneMap: View {
                     .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Cerrar") { search=false } } }
             }
         }
+        .onChange(of: layer) { _, _ in raster = AtlasRasterResult() }
         .task(id:requestKey) {
+            if !AtlasLayer.available.contains(layer) { layer = .streets; return }
             loading=true; failed=false
             do { try await Task.sleep(for:.milliseconds(180)) } catch { return }
             let c=center,r=radius*2,z=zoom,k=layer.maxRoadKind(at:zoom)
-            let showLabels=layer == .streets && AtlasStore.installed(.places)
+            let showLabels = layer.showLabels && AtlasStore.installed(.places)
+            let package = layer.raster, showRoads = layer.showRoads
             let work=Task.detached(priority:.utility) {
-                let roads=try AtlasStore.roads(center:c,radius:r,kind:k)
+                let roads = showRoads ? try AtlasStore.roads(center: c, radius: r, kind: k) : []
                 let places=showLabels ? ((try? AtlasPlaces.labels(center:c,radius:r,zoom:z)) ?? []) : []
-                return (roads,places)
+                let imagery = try package.map { try AtlasRaster.read($0, center: c, radius: r, zoom: z) } ?? AtlasRasterResult()
+                return (roads, places, imagery)
             }
             do {
                 let result=try await withTaskCancellationHandler(operation:{try await work.value},onCancel:{work.cancel()})
                 guard !Task.isCancelled else { return }
-                roads=result.0; labels=result.1
+                roads = result.0; labels = result.1; raster = result.2
             } catch {
                 guard !Task.isCancelled else { return }
-                roads=[]; labels=[]; failed=true
+                roads=[]; labels=[]; raster = AtlasRasterResult(); failed=true
             }
             loading=false
         }
@@ -111,3 +123,4 @@ struct AtlasPhoneMap: View {
         }.buttonStyle(.plain).accessibilityLabel(label)
     }
 }
+

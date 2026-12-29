@@ -20,9 +20,33 @@ struct AtlasRoad: Sendable {
 }
 
 enum AtlasPackage: String, Codable, Sendable {
-    case roads, places
-    var filename: String { self == .roads ? "Colombia.atlas" : "Colombia.places" }
-    var title: String { self == .roads ? "Mapa vial" : "Calles y lugares" }
+    case roads, places, satellite, terrain
+    static let rasterPackages: [AtlasPackage] = [.satellite, .terrain]
+    var isRaster: Bool { Self.rasterPackages.contains(self) }
+    var filename: String {
+        switch self {
+        case .roads: return "Colombia.atlas"
+        case .places: return "Colombia.places"
+        case .satellite: return "Colombia.satellite.mbtiles"
+        case .terrain: return "Colombia.terrain.mbtiles"
+        }
+    }
+    var title: String {
+        switch self {
+        case .roads: return "Mapa vial"
+        case .places: return "Calles y lugares"
+        case .satellite: return "Satélite"
+        case .terrain: return "Relieve"
+        }
+    }
+    static func from(filename: String) -> AtlasPackage? {
+        let name = filename.lowercased()
+        if name.hasSuffix(".atlas") { return .roads }
+        if name.hasSuffix(".places") { return .places }
+        if name.hasSuffix(".satellite.mbtiles") { return .satellite }
+        if name.hasSuffix(".terrain.mbtiles") { return .terrain }
+        return nil
+    }
 }
 
 enum AtlasStore {
@@ -56,6 +80,15 @@ enum AtlasStore {
     static func validate(_ url: URL, package: AtlasPackage = .roads) throws {
         let db = try open(url)
         defer { sqlite3_close(db) }
+        if package.isRaster {
+            guard let format = rasterMetadata(db, key: "format"), ["png","jpg","jpeg","webp"].contains(format.lowercased()),
+                  let attribution = rasterMetadata(db, key: "attribution"), !attribution.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw Failure.invalid }
+            var tile: OpaquePointer?
+            defer { sqlite3_finalize(tile) }
+            guard sqlite3_prepare_v2(db, "SELECT zoom_level,tile_column,tile_row,tile_data FROM tiles WHERE length(tile_data)>0 LIMIT 1", -1, &tile, nil) == SQLITE_OK,
+                  sqlite3_step(tile) == SQLITE_ROW else { throw Failure.invalid }
+            return
+        }
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, "SELECT value FROM atlas_meta WHERE key='format'", -1, &stmt, nil) == SQLITE_OK else { throw Failure.invalid }
         defer { sqlite3_finalize(stmt) }
@@ -66,6 +99,14 @@ enum AtlasStore {
         let query = package == .roads ? "SELECT tx,ty,kind,x1,y1,x2,y2 FROM roads LIMIT 1" : "SELECT id,name,search,kind,x,y,tx,ty FROM places LIMIT 1"
         guard sqlite3_prepare_v2(db, query, -1, &roads, nil) == SQLITE_OK,
               sqlite3_step(roads) == SQLITE_ROW else { throw Failure.invalid }
+    }
+    static func rasterMetadata(_ db: OpaquePointer, key: String) -> String? {
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, "SELECT value FROM metadata WHERE name=? LIMIT 1", -1, &stmt, nil) == SQLITE_OK else { return nil }
+        sqlite3_bind_text(stmt, 1, key, -1, unsafeBitCast(-1, to: sqlite3_destructor_type.self))
+        guard sqlite3_step(stmt) == SQLITE_ROW, let value = sqlite3_column_text(stmt, 0) else { return nil }
+        return String(cString: value)
     }
     static func cleanInterruptedImports() {
         storageLock.lock()
@@ -154,4 +195,5 @@ enum AtlasStore {
         }
     }
 }
+
 

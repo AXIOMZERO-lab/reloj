@@ -29,7 +29,16 @@ import Foundation
         let sidecarDecoded = try JSONDecoder().decode(AtlasCheckpoint.self, from: JSONEncoder().encode(sidecar))
         precondition(sidecarDecoded.target == .places && sidecarDecoded == sidecar)
         precondition(AtlasStore.url(.roads) != AtlasStore.url(.places))
+        if CommandLine.arguments.count > 1 {
+            let fixture=URL(fileURLWithPath:CommandLine.arguments[1])
+            try AtlasStore.validate(fixture, package:.satellite)
+            try AtlasStore.validate(fixture, package:.terrain)
+            do { try AtlasStore.validate(fixture, package:.roads); fatalError("Raster accepted as vector road database") } catch {}
+        }
+        precondition(AtlasPackage.from(filename:"Colombia.satellite.mbtiles") == .satellite)
+        precondition(AtlasPackage.from(filename:"Colombia.terrain.mbtiles") == .terrain)
         print("Atlas compression, hashes, checkpoint and last block tests passed")
     }
 }
+
 
