@@ -36,15 +36,15 @@ struct MotoPage: View {
 
     private func dashboard(wide: Bool, width: CGFloat, height: CGFloat) -> some View {
         let factor = CGFloat(appearance.speedScale)
-        let mainHeight = max(36, height - (wide ? 94 : 110))
+        let mainHeight = max(30, height - (wide ? 119 : (appearance.showLean || appearance.showWind ? 158 : 110)))
         return VStack(spacing: 3) {
             HStack(spacing: 3) {
                 Button(action: onHome) {
                     Image(systemName: "square.grid.2x2").font(.system(size: 13, weight: .semibold))
-                        .frame(width: 25, height: 23)
+                        .frame(width: 40, height: 36).contentShape(Rectangle())
                 }.buttonStyle(.plain).foregroundStyle(appearance.accent)
                     .disabled(locked).accessibilityLabel("Menú principal")
-                Text("CHRONOS").font(.system(size: 9, weight: .semibold, design: .monospaced))
+                Text("MOTO").font(.system(size: 9, weight: .semibold, design: .monospaced))
                     .tracking(0.4).foregroundStyle(appearance.ink).lineLimit(1).minimumScaleFactor(0.75)
                 Spacer(minLength: 1)
                 Circle().fill(gps.goodSignal ? appearance.secondaryAccent : appearance.muted).frame(width: 5, height: 5)
@@ -53,10 +53,10 @@ struct MotoPage: View {
                     .lineLimit(1).minimumScaleFactor(0.65)
                 Button(action: onSettings) {
                     Image(systemName: "gearshape").font(.system(size: 13, weight: .semibold))
-                        .frame(width: 25, height: 23)
+                        .frame(width: 40, height: 36).contentShape(Rectangle())
                 }.buttonStyle(.plain).foregroundStyle(appearance.muted)
                     .disabled(locked).accessibilityLabel("Ajustes")
-            }.frame(height: 23)
+            }.frame(height: 36)
 
             if wide {
                 HStack(spacing: 5) {
@@ -64,14 +64,14 @@ struct MotoPage: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     if appearance.showLean || appearance.showWind {
                         Rectangle().fill(appearance.line).frame(width: 1).padding(.vertical, 3)
-                        VStack(spacing: 4) {
+                        VStack(spacing: 3) {
                             if appearance.showLean { leanPanel(compact: true) }
                             if appearance.showWind { windPanel }
                         }.frame(width: max(56, width * 0.38))
                     }
                 }.frame(maxHeight: .infinity)
             } else {
-                speedPanel(font: min(width * 0.40, max(40, height * 0.28)) * factor)
+                speedPanel(font: min(width * 0.40, max(30, mainHeight * 0.86)) * factor)
                     .frame(maxHeight: .infinity)
                 if appearance.showLean || appearance.showWind {
                     HStack(spacing: 6) {
@@ -80,7 +80,7 @@ struct MotoPage: View {
                             Rectangle().fill(appearance.line).frame(width: 1).padding(.vertical, 2)
                         }
                         if appearance.showWind { windPanel }
-                    }.frame(height: 42)
+                    }.frame(height: 45)
                 }
             }
             Rectangle().fill(appearance.line).frame(height: 1)
@@ -88,7 +88,7 @@ struct MotoPage: View {
                 footer("DIST.", metric(gps.distance / 1000, decimals: 2), "km")
                 Rectangle().fill(appearance.line).frame(width: 1).padding(.vertical, 2)
                 footer("ALT.", metric(gps.altitude), "m")
-            }.frame(height: 27)
+            }.frame(height: 23)
             HStack(spacing: 4) {
                 Circle().fill(gps.recording ? appearance.accent : appearance.muted).frame(width: 5, height: 5)
                 Text(gps.recording ? (gps.sessionPaused ? "Pausa" : (gps.backgroundEnabled ? "REC" : "REC FG")) : "Listo")
@@ -99,19 +99,19 @@ struct MotoPage: View {
                 Spacer(minLength: 1)
                 Button(action: toggleTrip) {
                     Label(gps.recording ? "Finalizar" : "Iniciar", systemImage: gps.recording ? "stop.fill" : "play.fill")
-                        .font(.system(size: 11, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                        .font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.75)
                         .foregroundStyle(gps.recording ? appearance.ink : appearance.accent)
-                        .padding(.horizontal, 8).frame(height: 29)
-                        .background(appearance.accent.opacity(0.13), in: RoundedRectangle(cornerRadius: 8))
+                        .padding(.horizontal, 10).frame(minHeight: 40).contentShape(Rectangle())
+                        .background(appearance.accent.opacity(0.22), in: RoundedRectangle(cornerRadius: 10))
                 }.buttonStyle(.plain).disabled(moving || (!gps.recording && !gps.goodSignal))
-            }.frame(height: 30)
+            }.frame(height: 41)
         }.padding(.horizontal, 3).padding(.vertical, 2)
     }
 
     private func speedPanel(font: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(metric(gps.speed))
-                .font(.system(size: max(34, font), weight: .heavy, design: .default))
+                .font(.system(size: max(30, font), weight: .heavy, design: .default))
                 .monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
                 .foregroundStyle(gps.speedSource == "Última lectura" ? appearance.muted : appearance.ink).frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityLabel("Velocidad " + metric(gps.speed) + " kilómetros por hora")
@@ -127,18 +127,15 @@ struct MotoPage: View {
 
     private func leanPanel(compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(gps.lean == nil ? "GIRO SIN DATO" : "INCL. EST.").font(.system(size: 8, weight: .semibold)).foregroundStyle(appearance.muted)
+            Text(gps.leanIsRecent ? "ÚLT. GIRO EST." : gps.lean == nil ? (gps.goodSignal ? "SIN GIRO FIABLE" : "SIN GPS") : "INCL. GPS EST.").font(.system(size: 9, weight: .semibold)).foregroundStyle(appearance.muted)
                 .lineLimit(1)
             HStack(spacing: 2) {
                 Text(gps.lean.map { metric(abs($0)) + "° " + ($0 > 0 ? "D" : "I") } ?? "—")
-                    .font(.system(size: CGFloat(16 * appearance.scale), weight: .bold, design: .rounded))
-                    .foregroundStyle(appearance.accent).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
-                if !compact { LeanIndicator(lean: gps.lean, accent: appearance.accent, secondary: appearance.secondaryAccent, line: appearance.line).frame(width: 38, height: 22) }
+                    .font(.system(size: CGFloat(21 * appearance.scale), weight: .bold, design: .rounded))
+                    .foregroundStyle(gps.leanIsRecent ? appearance.muted : appearance.accent).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
+                if !compact || gps.lean != nil { LeanIndicator(lean: gps.leanIsRecent ? nil : gps.lean, accent: appearance.accent, secondary: appearance.secondaryAccent, line: appearance.line).frame(width: compact ? 27 : 38, height: 20) }
             }
-            if compact {
-                LeanIndicator(lean: gps.lean, accent: appearance.accent, secondary: appearance.secondaryAccent, line: appearance.line)
-                    .frame(height: 20)
-            }
+
         }.frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .combine)
     }
@@ -152,7 +149,7 @@ struct MotoPage: View {
                 Image(systemName: wind.map { $0.lateral >= 0 ? "arrow.left" : "arrow.right" } ?? "wind")
                     .font(.system(size: 10, weight: .semibold)).foregroundStyle(appearance.secondaryAccent)
                 Text(wind.map { metric(abs($0.lateral)) } ?? metric(reading?.speed))
-                    .font(.system(size: CGFloat(17 * appearance.scale), weight: .bold, design: .rounded))
+                    .font(.system(size: CGFloat(19 * appearance.scale), weight: .bold, design: .rounded))
                     .foregroundStyle(appearance.secondaryAccent).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
                 Text("km/h").font(.system(size: 8)).foregroundStyle(appearance.muted).lineLimit(1)
             }

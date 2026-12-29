@@ -85,6 +85,52 @@ enum MotoMath {
         }
     }
 
+
+    // A fast, conservative display estimate independent of the trip statistics.
+    // The previous sample's uncertainty also contributes to the acceptance gate.
+    struct LiveLean {
+        private var previous: TurnSample?
+        private(set) var value: Double?
+        private(set) var timestamp: Date?
+        private(set) var isRecent = false
+
+        mutating func reset() {
+            previous = nil; value = nil; timestamp = nil; isRecent = false
+        }
+
+        mutating func expire(now: Date) {
+            if let timestamp, !MotoMath.fresh(timestamp, now: now, limit: 4) { reset() }
+            else if let timestamp, now.timeIntervalSince(timestamp) > 2 { isRecent = true }
+        }
+
+        mutating func update(_ sample: TurnSample, horizontalAccuracy: Double,
+                             confirmed: Double?, now: Date) {
+            guard MotoMath.fresh(sample.time, now: now, limit: 3),
+                  (0...35).contains(horizontalAccuracy),
+                  (3...80).contains(sample.speed), (0..<360).contains(sample.course),
+                  (0...20).contains(sample.courseAccuracy),
+                  (0...4).contains(sample.speedAccuracy) else { reset(); return }
+            let old = previous
+            previous = sample
+            var quick: Double?
+            if let old {
+                quick = MotoMath.estimatedLean(speed: sample.speed, previousCourse: old.course,
+                    course: sample.course, dt: sample.time.timeIntervalSince(old.time),
+                    courseAccuracy: max(old.courseAccuracy, sample.courseAccuracy),
+                    speedAccuracy: max(old.speedAccuracy, sample.speedAccuracy),
+                    previousSpeed: old.speed)
+            }
+            if let estimate = confirmed ?? quick {
+                value = estimate; timestamp = sample.time
+                isRecent = now.timeIntervalSince(sample.time) > 2
+            } else if let timestamp, MotoMath.fresh(timestamp, now: now, limit: 4) {
+                isRecent = true
+            } else {
+                value = nil; timestamp = nil; isRecent = false
+            }
+        }
+    }
+
     struct Wind: Equatable {
         let head: Double // positive headwind; negative tailwind
         let lateral: Double // positive from right

@@ -25,7 +25,7 @@ struct ChronosShell: View {
             case .log:
                 moduleFrame(.log) { LogPage(gps: gps, link: link) }
             case .atlas:
-                moduleFrame(.atlas) { AtlasPage(gps: gps, link: link) }
+                AtlasPage(gps: gps, link: link, onHome: { selected = .home }, onSettings: { settings = true })
             case .environment:
                 moduleFrame(.environment) { EnvironmentPage(gps: gps, weather: weather, onSettings: { settings = true }) }
             }
@@ -87,13 +87,13 @@ struct ChronosShell: View {
                     selected = .home
                 } label: {
                     Image(systemName: "chevron.left").font(.system(size: 15, weight: .semibold))
-                        .frame(width: 26, height: 23)
+                        .frame(width: 40, height: 36).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("Menú principal")
                     .foregroundStyle(appearance.moduleColor(module))
                 Text(module.label).font(.system(size: 16, weight: .semibold)).foregroundStyle(appearance.ink)
                 Spacer(minLength: 1)
                 Button { settings = true } label: {
-                    Image(systemName: "gearshape").font(.system(size: 13, weight: .medium)).frame(width: 26, height: 23)
+                    Image(systemName: "gearshape").font(.system(size: 13, weight: .medium)).frame(width: 40, height: 36).contentShape(Rectangle())
                 }.buttonStyle(.plain).foregroundStyle(appearance.muted).disabled(locked).accessibilityLabel("Configuración")
             }
             content()
@@ -109,44 +109,80 @@ private struct HomePage: View {
     let onSettings: () -> Void
 
     var body: some View {
-        VStack(spacing: 6) {
-            HStack {
-                Text("CHRONOS").font(.system(size: 15, weight: .semibold, design: .monospaced))
-                    .tracking(0.8).foregroundStyle(appearance.ink).lineLimit(1)
-                Spacer()
-                Button(action: onSettings) {
-                    Image(systemName: "gearshape").font(.system(size: 16, weight: .medium))
-                        .frame(width: 28, height: 25)
-                }.buttonStyle(.plain).foregroundStyle(appearance.accent)
-                    .disabled(gps.recording || (gps.speed ?? 0) > 3).accessibilityLabel("Configuración")
+        GeometryReader { geo in
+            let rowHeight = max(44, min(64, (geo.size.height - 120) / 2))
+            VStack(spacing: 4) {
+                HStack {
+                    Text("CHRONOS").font(.system(size: 19, weight: .bold, design: .monospaced))
+                        .tracking(0.3).foregroundStyle(appearance.ink).lineLimit(1).minimumScaleFactor(0.7)
+                    Spacer(minLength: 1)
+                    Button(action: onSettings) {
+                        Image(systemName: "gearshape").font(.system(size: 18, weight: .medium))
+                            .frame(width: 42, height: 40).contentShape(Rectangle())
+                    }.buttonStyle(.plain).foregroundStyle(appearance.accent)
+                        .disabled(gps.recording || (gps.speed ?? 0) > 3).accessibilityLabel("Configuración")
+                }
+                if geo.size.height >= 208 {
+                    tiles(rowHeight: rowHeight)
+                    Spacer(minLength: 0)
+                } else {
+                    ScrollView { tiles(rowHeight: 48) }
+                }
+                HStack(spacing: 4) {
+                    Circle().fill(gps.goodSignal ? appearance.secondaryAccent : appearance.muted).frame(width: 6, height: 6)
+                    Text(gps.quality).font(.system(size: 10, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
+                    Spacer(minLength: 2)
+                    Image(systemName: link.reachable ? "iphone" : "iphone.slash")
+                        .font(.system(size: 11)).accessibilityLabel(link.status)
+                    if appearance.isNight { Image(systemName: "moon.fill").font(.system(size: 10)).accessibilityLabel("Modo noche") }
+                }.foregroundStyle(appearance.muted)
+            }.padding(.horizontal, 3)
+        }
+    }
+
+    private func tiles(rowHeight: CGFloat) -> some View {
+        VStack(spacing: 5) {
+            HStack(spacing: 5) {
+                tile(.moto, height: rowHeight)
+                tile(.explorer, height: rowHeight)
             }
-            ScrollView {
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
-                ForEach([ChronosModule.moto, .explorer, .log, .environment, .atlas]) { module in
-                    Button { onSelect(module) } label: {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Image(systemName: module.icon)
-                                .font(.system(size: CGFloat(21 * appearance.scale), weight: .medium))
-                                .foregroundStyle(appearance.moduleColor(module))
-                            Text(module.label).font(.system(size: CGFloat(13 * appearance.scale), weight: .semibold))
-                                .foregroundStyle(appearance.ink).lineLimit(1).minimumScaleFactor(0.7)
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(8).frame(minHeight: 58)
-                            .background(appearance.moduleColor(module).opacity(0.08), in: RoundedRectangle(cornerRadius: 13))
-                            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(appearance.moduleColor(module).opacity(0.22), lineWidth: 1))
-                    }.buttonStyle(.plain)
+            HStack(spacing: 5) {
+                tile(.log, height: rowHeight)
+                tile(.environment, height: rowHeight)
+            }
+            tile(.atlas, height: 44, horizontal: true)
+        }
+    }
+
+    private func tile(_ module: ChronosModule, height: CGFloat, horizontal: Bool = false) -> some View {
+        Button { onSelect(module) } label: {
+            let color = appearance.moduleColor(module)
+            Group {
+                if horizontal {
+                    HStack(spacing: 8) {
+                        Image(systemName: module.icon).font(.system(size: 21, weight: .medium)).foregroundStyle(color)
+                        Text(module.label).font(.system(size: CGFloat(15 * appearance.scale), weight: .semibold))
+                            .foregroundStyle(appearance.ink)
+                        Spacer(minLength: 1)
+                        Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(color)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Image(systemName: module.icon).font(.system(size: CGFloat(20 * appearance.scale), weight: .medium))
+                            .foregroundStyle(color)
+                        Text(module.label).font(.system(size: CGFloat(13 * appearance.scale), weight: .semibold))
+                            .foregroundStyle(appearance.ink)
+                    }
                 }
             }
-            }
-            HStack(spacing: 3) {
-                Circle().fill(gps.goodSignal ? appearance.secondaryAccent : appearance.muted).frame(width: 5, height: 5)
-                Text(gps.quality).font(.system(size: 9, weight: .medium)).lineLimit(1).minimumScaleFactor(0.6)
-                Spacer(minLength: 2)
-                Image(systemName: link.reachable ? "iphone" : "iphone.slash")
-                    .font(.system(size: 9)).accessibilityLabel(link.status)
-                if appearance.isNight { Image(systemName: "moon.fill").font(.system(size: 9)).accessibilityLabel("Modo noche") }
-            }.foregroundStyle(appearance.muted)
-        }.padding(.horizontal, 3).padding(.vertical, 2)
+            .lineLimit(1).minimumScaleFactor(0.65)
+            .padding(.horizontal, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: height)
+            .background(appearance.surface, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(color.opacity(0.35), lineWidth: 1))
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
     }
 }
 

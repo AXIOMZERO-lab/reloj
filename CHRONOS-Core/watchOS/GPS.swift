@@ -21,6 +21,7 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var headingIsTrue = false
     @Published private(set) var course: Double?
     @Published private(set) var lean: Double?
+    @Published private(set) var leanIsRecent = false
     @Published private(set) var speedAccuracy: Double?
     @Published private(set) var sessionPaused = false
     @Published private(set) var ascent: Double = 0
@@ -55,6 +56,7 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
     private var precisionRequested = true
     private var headingRequested = true
     private var turnEstimator = MotoMath.TurnEstimator()
+    private var liveLean = MotoMath.LiveLean()
     private var altitudeAnchor: Double?
     private var currentID: UUID?
     private var lastCheckpoint = Date.distantPast
@@ -192,7 +194,7 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
         distance = 0
         maxSpeed = nil
         telemetry = RideTelemetry()
-        turnEstimator.reset(); lean = nil
+        turnEstimator.reset(); liveLean.reset(); publishLean()
         ascent = 0
         altitudeAnchor = nil
         anchor = nil
@@ -269,7 +271,7 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
         if let segmentStart { accumulated += max(0, Date().timeIntervalSince(segmentStart)) }
         segmentStart = nil
         telemetry.breakContinuity()
-        turnEstimator.reset(); lean = nil
+        turnEstimator.reset(); liveLean.reset(); publishLean()
         elapsed = accumulated
         anchor = nil
         lastDistanceFix = nil
@@ -283,6 +285,7 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
             if !MotoMath.fresh(lastSpeedAt, limit: 8) { speed = nil; speedAccuracy = nil; speedSource = "Sin velocidad"; self.lastSpeedAt = nil }
             else if Date().timeIntervalSince(lastSpeedAt) > 3 && speedSource != "Última lectura" { speedSource = "Última lectura" }
         }
+        liveLean.expire(now: Date()); publishLean()
         if let lastSample, !MotoMath.fresh(lastSample, limit: 12) { clearLocation(resetTracking: !recording) }
         if let lastHeading, Date().timeIntervalSince(lastHeading) > 5 { heading = nil }
         if let lastAltitude, Date().timeIntervalSince(lastAltitude) > 10 { altitude = nil; absoluteAltitudeSeen = false }
@@ -297,7 +300,7 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
         accuracy = nil
         position = nil
         course = nil
-        lean = nil
+        liveLean.reset(); publishLean()
         speedAccuracy = nil
         lastSample = nil
         if resetTracking {
@@ -372,6 +375,11 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
         tick()
     }
 
+    private func publishLean() {
+        if lean != liveLean.value { lean = liveLean.value }
+        if leanIsRecent != liveLean.isRecent { leanIsRecent = liveLean.isRecent }
+    }
+
     private func handleFix(_ fix: CLLocation, now: Date) {
         let live = MotoMath.fresh(fix.timestamp, now: now, limit: 12)
         let rideFix = recording && MotoMath.acceptsRideFix(fix.timestamp, now: now, segmentStart: segmentStart)
@@ -408,7 +416,10 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
                 speedSource = "Última lectura"
             } else { speed = nil; speedAccuracy = nil; speedSource = "Sin velocidad" }
             course = fix.horizontalAccuracy <= 35 && (0..<360).contains(fix.course) && (0...15).contains(fix.courseAccuracy) ? fix.course : nil
-            lean = estimatedLean
+            liveLean.update(.init(time: fix.timestamp, speed: fix.speed, course: fix.course,
+                                  courseAccuracy: fix.courseAccuracy, speedAccuracy: fix.speedAccuracy),
+                            horizontalAccuracy: fix.horizontalAccuracy, confirmed: estimatedLean, now: now)
+            publishLean()
             if !absoluteAltitudeSeen, (0...50).contains(fix.verticalAccuracy), fix.altitude.isFinite {
                 altitude = fix.altitude; lastAltitude = fix.timestamp
             }
