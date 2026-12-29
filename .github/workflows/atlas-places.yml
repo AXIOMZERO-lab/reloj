@@ -1,0 +1,35 @@
+name: Generate Atlas Colombia Places
+on:
+  workflow_dispatch:
+  push:
+    branches: [chronos-atlas]
+    paths:
+      - 'CHRONOS-Core/scripts/build_places.py'
+      - '.github/workflows/atlas-places.yml'
+permissions:
+  contents: read
+jobs:
+  places:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'osmium>=4,<5'
+      - run: python CHRONOS-Core/scripts/test_places.py
+      - name: Download OSM extract
+        run: curl --fail --location --retry 3 https://download.geofabrik.de/south-america/colombia-latest.osm.pbf -o colombia.osm.pbf
+      - name: Generate national street and places index
+        run: |
+          mkdir -p atlas
+          python CHRONOS-Core/scripts/build_places.py colombia.osm.pbf atlas/Colombia.places
+          printf '%s\n' '© OpenStreetMap contributors — ODbL 1.0' 'https://www.openstreetmap.org/copyright' 'Source: https://download.geofabrik.de/south-america/colombia.html' > atlas/ATTRIBUTION.txt
+          (cd atlas && sha256sum Colombia.places > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AXIORVAN-Colombia-Places
+          path: atlas/
+          if-no-files-found: error
+          retention-days: 14

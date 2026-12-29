@@ -11,6 +11,8 @@ struct AtlasBlock: Codable {
     let rawCount: Int
     let digest: String
     let compressed: Bool
+    var package: AtlasPackage? = nil
+    var target: AtlasPackage { package ?? .roads }
 
     static func count(_ size: Int64) -> Int {
         Int((size + Int64(bytes) - 1) / Int64(bytes))
@@ -90,6 +92,8 @@ struct AtlasCheckpoint: Codable, Equatable {
     let total: Int64
     var next: Int = 0
     var paused = false
+    var package: AtlasPackage? = nil
+    var target: AtlasPackage { package ?? .roads }
     var committed: Int64 { min(total, Int64(next) * Int64(AtlasBlock.bytes)) }
     var complete: Bool { next == AtlasBlock.count(total) }
     var valid: Bool {
@@ -120,3 +124,4 @@ enum AtlasBlockDisk {
     }
     static func remove(_ url: URL) { try? fm.removeItem(at: url) }
 }
+

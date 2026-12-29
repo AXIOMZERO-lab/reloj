@@ -19,17 +19,26 @@ struct AtlasRoad: Sendable {
     let kind: Int
 }
 
+enum AtlasPackage: String, Codable, Sendable {
+    case roads, places
+    var filename: String { self == .roads ? "Colombia.atlas" : "Colombia.places" }
+    var title: String { self == .roads ? "Mapa vial" : "Calles y lugares" }
+}
+
 enum AtlasStore {
     private static let storageLock = NSLock()
     static let tile = 4096
     static let filename = "Colombia.atlas"
-    static var file: URL {
+    static var file: URL { url(.roads) }
+    static func url(_ package: AtlasPackage) -> URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Atlas", isDirectory: true).appendingPathComponent(filename)
+            .appendingPathComponent("Atlas", isDirectory: true).appendingPathComponent(package.filename)
     }
-    static var installed: Bool { FileManager.default.fileExists(atPath: file.path) }
-    static var size: String {
-        guard let n = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize else { return "Sin mapa" }
+    static var installed: Bool { installed(.roads) }
+    static func installed(_ package: AtlasPackage) -> Bool { FileManager.default.fileExists(atPath: url(package).path) }
+    static var size: String { size(.roads) }
+    static func size(_ package: AtlasPackage) -> String {
+        guard let n = try? url(package).resourceValues(forKeys: [.fileSizeKey]).fileSize else { return "Sin mapa" }
         return ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .file)
     }
     static func open(_ url: URL) throws -> OpaquePointer {
@@ -44,17 +53,18 @@ enum AtlasStore {
         case invalid
         var errorDescription: String? { "Paquete Atlas inválido o incompatible." }
     }
-    static func validate(_ url: URL) throws {
+    static func validate(_ url: URL, package: AtlasPackage = .roads) throws {
         let db = try open(url)
         defer { sqlite3_close(db) }
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, "SELECT value FROM atlas_meta WHERE key='format'", -1, &stmt, nil) == SQLITE_OK else { throw Failure.invalid }
         defer { sqlite3_finalize(stmt) }
         guard sqlite3_step(stmt) == SQLITE_ROW, let value = sqlite3_column_text(stmt, 0),
-              String(cString: value) == "chronos-atlas-1" else { throw Failure.invalid }
+              String(cString: value) == (package == .roads ? "chronos-atlas-1" : "chronos-places-1") else { throw Failure.invalid }
         var roads: OpaquePointer?
         defer { sqlite3_finalize(roads) }
-        guard sqlite3_prepare_v2(db, "SELECT tx,ty,kind,x1,y1,x2,y2 FROM roads LIMIT 1", -1, &roads, nil) == SQLITE_OK,
+        let query = package == .roads ? "SELECT tx,ty,kind,x1,y1,x2,y2 FROM roads LIMIT 1" : "SELECT id,name,search,kind,x,y,tx,ty FROM places LIMIT 1"
+        guard sqlite3_prepare_v2(db, query, -1, &roads, nil) == SQLITE_OK,
               sqlite3_step(roads) == SQLITE_ROW else { throw Failure.invalid }
     }
     static func cleanInterruptedImports() {
@@ -73,20 +83,22 @@ enum AtlasStore {
         }
     }
 
-    static func remove() throws {
+    static func remove(_ package: AtlasPackage = .roads) throws {
+        let file = url(package)
         storageLock.lock()
         defer { storageLock.unlock() }
         cleanStagingLocked()
-        if installed { try FileManager.default.removeItem(at: file) }
+        if installed(package) { try FileManager.default.removeItem(at: file) }
     }
 
     // The completed partial is on the same volume: move it instead of duplicating it.
-    static func adopt(_ source: URL) throws {
+    static func adopt(_ source: URL, package: AtlasPackage = .roads) throws {
+        let file = url(package)
         storageLock.lock()
         defer { storageLock.unlock() }
-        try validate(source)
+        try validate(source, package: package)
         let fm = FileManager.default
-        if installed { _ = try fm.replaceItemAt(file, withItemAt: source) }
+        if installed(package) { _ = try fm.replaceItemAt(file, withItemAt: source) }
         else { try fm.moveItem(at: source, to: file) }
         var excluded = file
         var values = URLResourceValues()
@@ -94,19 +106,20 @@ enum AtlasStore {
         try? excluded.setResourceValues(values)
     }
 
-    static func install(_ source: URL) throws {
+    static func install(_ source: URL, package: AtlasPackage = .roads) throws {
+        let file = url(package)
         storageLock.lock()
         defer { storageLock.unlock() }
         cleanStagingLocked()
-        try validate(source)
+        try validate(source, package: package)
         let fm = FileManager.default
         let dir = file.deletingLastPathComponent()
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         let staging = dir.appendingPathComponent(".atlas-import-" + UUID().uuidString)
         defer { try? fm.removeItem(at: staging) }
         try fm.copyItem(at: source, to: staging)
-        try validate(staging)
-        if installed { _ = try fm.replaceItemAt(file, withItemAt: staging) }
+        try validate(staging, package: package)
+        if installed(package) { _ = try fm.replaceItemAt(file, withItemAt: staging) }
         else { try fm.moveItem(at: staging, to: file) }
         var excluded = file
         var values = URLResourceValues()
@@ -141,3 +154,4 @@ enum AtlasStore {
         }
     }
 }
+

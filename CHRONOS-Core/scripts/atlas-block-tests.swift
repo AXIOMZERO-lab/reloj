@@ -24,6 +24,12 @@ import Foundation
         let encoded = try JSONEncoder().encode(state)
         let resumed = try JSONDecoder().decode(AtlasCheckpoint.self, from: encoded)
         precondition(resumed == state)
+        precondition(resumed.target == .roads)
+        let sidecar = AtlasCheckpoint(id: block.id, total: size, package: .places)
+        let sidecarDecoded = try JSONDecoder().decode(AtlasCheckpoint.self, from: JSONEncoder().encode(sidecar))
+        precondition(sidecarDecoded.target == .places && sidecarDecoded == sidecar)
+        precondition(AtlasStore.url(.roads) != AtlasStore.url(.places))
         print("Atlas compression, hashes, checkpoint and last block tests passed")
     }
 }
+

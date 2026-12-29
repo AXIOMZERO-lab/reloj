@@ -24,6 +24,7 @@ private struct OrvexPhone: View {
     @State private var tab = 0
     @State private var importer = false
     @State private var removeMap = false
+    @State private var removePlaces = false
     @State private var importError: String?
     @State private var deleteTarget: TripSummary?
     @State private var clearTrips = false
@@ -73,13 +74,17 @@ private struct OrvexPhone: View {
         .sheet(item: $selected) { trip in
             NavigationStack { RouteReport(trip: trip, link: link, accent: accent) }
         }
-        .fileImporter(isPresented: $importer, allowedContentTypes: [UTType(filenameExtension: "atlas") ?? .data]) { result in
+        .fileImporter(isPresented: $importer, allowedContentTypes: [UTType(filenameExtension: "atlas") ?? .data, UTType(filenameExtension: "places") ?? .data]) { result in
             switch result {
             case .success(let url): link.importAtlas(url)
             case .failure(let error): importError = error.localizedDescription
             }
         }
         .onAppear { link.syncDeletions() }
+        .alert("¿Eliminar calles y lugares del iPhone?", isPresented: $removePlaces) {
+            Button("Eliminar", role: .destructive) { link.removeLocalAtlas(.places) }
+            Button("Cancelar", role: .cancel) {}
+        }
         .alert("¿Eliminar mapa del iPhone?", isPresented: $removeMap) {
             Button("Eliminar", role: .destructive) { link.removeLocalAtlas() }
             Button("Cancelar", role: .cancel) {}
@@ -222,8 +227,9 @@ private struct OrvexPhone: View {
     private var maps: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Atlas").font(.largeTitle.bold())
+            if AtlasStore.installed { AtlasPhoneMap(link: link, accent: accent) }
             AtlasTransferPanel(link: link, sender: link.atlasSender, importError: importError,
-                onImport: { importer = true; importError = nil }, onRemove: { removeMap = true })
+                onImport: { importer = true; importError = nil }, onRemove: { removeMap = true }, onRemovePlaces: { removePlaces = true })
             Text("Recorridos").font(.headline)
             if link.trips.filter({ ($0.routeCount ?? 0) > 0 }).isEmpty {
                 ContentUnavailableView("Sin rutas registradas", systemImage: "map")
@@ -268,6 +274,7 @@ private struct AtlasTransferPanel: View {
     let importError: String?
     let onImport: () -> Void
     let onRemove: () -> Void
+    let onRemovePlaces: () -> Void
     @State private var confirmCancel = false
     private let accent = Color(red: 0.25, green: 0.88, blue: 0.76)
     private func size(_ bytes: Int64) -> String {
@@ -278,10 +285,11 @@ private struct AtlasTransferPanel: View {
             Label("Atlas · Mapas offline", systemImage: "map").font(.headline).foregroundStyle(accent)
             Text(link.atlasStatus).font(.caption).foregroundStyle(.secondary)
             if let importError { Text(importError).font(.caption).foregroundStyle(.orange) }
-            if AtlasStore.installed { Text("En iPhone: " + AtlasStore.size).font(.caption) }
+            if AtlasStore.installed { Text("Mapa vial · " + AtlasStore.size).font(.caption) }
+            if AtlasStore.installed(.places) { Text("Calles y lugares · " + AtlasStore.size(.places)).font(.caption) }
             if let plan = sender.plan {
                 HStack {
-                    Text("Colombia").font(.headline)
+                    Text(plan.target.title).font(.headline)
                     Spacer()
                     Image(systemName: "applewatch").foregroundStyle(accent)
                 }
@@ -310,19 +318,24 @@ private struct AtlasTransferPanel: View {
                 if sender.done {
                     Label(sender.status, systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(accent)
                 } else { Text(sender.status).font(.caption).foregroundStyle(.secondary) }
-                Button("Importar Colombia.atlas", action: onImport)
+                Button("Importar mapa o calles", action: onImport)
                     .buttonStyle(.bordered).disabled(link.atlasBusy)
-                Button("Enviar mapa al Apple Watch") { link.sendAtlas() }
+                Button("Enviar mapa vial al Apple Watch") { link.sendAtlas() }
                     .buttonStyle(.borderedProminent).tint(accent)
                     .disabled(!AtlasStore.installed || link.atlasBusy)
                 if AtlasStore.installed {
                     Button("Eliminar copia del iPhone", role: .destructive, action: onRemove)
                         .font(.caption).disabled(link.atlasBusy)
                 }
+                if AtlasStore.installed(.places) {
+                    Button("Enviar calles y lugares al Apple Watch") { link.sendAtlas(.places) }
+                        .buttonStyle(.borderedProminent).tint(accent).disabled(link.atlasBusy)
+                    Button("Eliminar calles y lugares del iPhone", role: .destructive, action: onRemovePlaces)
+                        .font(.caption).disabled(link.atlasBusy)
+                }
                 if link.atlasBusy { ProgressView() }
             }
-            Text("La pausa conserva los bloques confirmados. Cancelar solicita eliminar la descarga parcial del reloj. El mapa instalado se conserva.")
-                .font(.caption2).foregroundStyle(.secondary)
+
         }.padding().frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
         .alert("¿Cancelar y liberar descarga parcial?", isPresented: $confirmCancel) {
@@ -331,3 +344,4 @@ private struct AtlasTransferPanel: View {
         } message: { Text("Se eliminan los bloques parciales cuando el reloj reciba la orden. No se elimina el mapa instalado.") }
     }
 }
+

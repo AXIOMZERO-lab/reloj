@@ -290,7 +290,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         #endif
     }
 
-    func removeLocalAtlas() {
+    func removeLocalAtlas(_ package: AtlasPackage = .roads) {
         #if os(iOS)
         guard atlasSender.plan == nil else { atlasStatus = "Cancela o termina el envío primero"; return }
         #else
@@ -303,11 +303,11 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         atlasStatus = "Liberando espacio…"
         DispatchQueue.global(qos: .utility).async {
             do {
-                try AtlasStore.remove()
+                try AtlasStore.remove(package)
                 self.onMain {
                     self.atlasRevision += 1
                     self.atlasBusy = false
-                    self.atlasStatus = "Mapa local eliminado"
+                    self.atlasStatus = package.title + " · eliminado"
                 }
             } catch {
                 self.onMain { self.atlasBusy = false; self.atlasStatus = error.localizedDescription }
@@ -317,6 +317,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
 
     #if os(iOS)
     func importAtlas(_ url: URL) {
+        let package: AtlasPackage = url.pathExtension.lowercased() == "places" ? .places : .roads
         guard atlasSender.plan == nil, !atlasBusy, session?.outstandingFileTransfers.isEmpty != false else { return }
         atlasBusy = true
         atlasStatus = "Validando e importando…"
@@ -324,19 +325,19 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             do {
-                try AtlasStore.install(url)
+                try AtlasStore.install(url, package: package)
                 self.onMain {
                     self.atlasRevision += 1
                     self.atlasBusy = false
-                    self.atlasStatus = "Mapa importado · " + AtlasStore.size
+                    self.atlasStatus = package.title + " · " + AtlasStore.size(package)
                 }
             } catch { self.onMain { self.atlasBusy = false; self.atlasStatus = error.localizedDescription } }
         }
     }
 
-    func sendAtlas() {
+    func sendAtlas(_ package: AtlasPackage = .roads) {
         guard !atlasBusy else { return }
-        atlasSender.start()
+        atlasSender.start(package)
     }
 
     func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
@@ -387,7 +388,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
             ack["next"] = state.next
             ack["installed"] = state.complete
             success = state.complete
-            status = state.complete ? "Mapa instalado · " + AtlasStore.size :
+            status = state.complete ? block.target.title + " · " + AtlasStore.size(block.target) :
                 "Recibido " + String(Int(Double(state.committed) / Double(state.total) * 100)) + "%"
         } catch {
             ack["next"] = AtlasReceiver.cursor(block.id)
@@ -480,3 +481,4 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         }
     }
 }
+

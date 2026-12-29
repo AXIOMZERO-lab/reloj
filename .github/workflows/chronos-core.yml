@@ -36,7 +36,9 @@ jobs:
           swiftc Shared/MotoMath.swift Shared/TripSummary.swift Shared/ShortcutRouting.swift Shared/RideTelemetry.swift Shared/TripDeletion.swift Shared/RideTotals.swift Shared/RouteArchive.swift scripts/moto-tests.swift -o /tmp/chronos-moto-tests
           /tmp/chronos-moto-tests
       - name: Test offline map package
-        run: python3 scripts/test_atlas.py
+        run: |
+          python3 scripts/test_atlas.py
+          python3 scripts/test_places.py
       - name: Test compressed resumable blocks
         run: |
           swiftc Shared/AtlasStore.swift Shared/AtlasBlocks.swift scripts/atlas-block-tests.swift -lsqlite3 -o /tmp/atlas-block-tests
@@ -63,12 +65,13 @@ jobs:
           mkdir -p dist/Payload
           ditto build/Build/Products/Release-iphoneos/CHRONOS.app dist/Payload/CHRONOS.app
           python3 scripts/validate.py dist/Payload/CHRONOS.app
-          (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload AXIORVAN-2.0-unsigned.ipa)
-          unzip -t dist/AXIORVAN-2.0-unsigned.ipa
-          shasum -a 256 dist/AXIORVAN-2.0-unsigned.ipa
+          (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload AXIORVAN-2.1-unsigned.ipa)
+          unzip -t dist/AXIORVAN-2.1-unsigned.ipa
+          shasum -a 256 dist/AXIORVAN-2.1-unsigned.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: AXIORVAN-2.0-unsigned
-          path: CHRONOS-Core/dist/AXIORVAN-2.0-unsigned.ipa
+          name: AXIORVAN-2.1-unsigned
+          path: CHRONOS-Core/dist/AXIORVAN-2.1-unsigned.ipa
           if-no-files-found: error
           retention-days: 7
+

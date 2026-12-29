@@ -17,7 +17,7 @@ struct ChronosShell: View {
         Group {
             switch selected {
             case .home:
-                HomePage(gps: gps, link: link, onSelect: { selected = $0 }, onSettings: { settings = true })
+                HomePage(gps: gps, onSelect: { selected = $0 }, onSettings: { settings = true })
             case .moto:
                 MotoPage(gps: gps, link: link, weather: weather, onHome: { selected = .home }, onSettings: { settings = true })
             case .explorer:
@@ -107,14 +107,13 @@ struct ChronosShell: View {
 private struct HomePage: View {
     @EnvironmentObject private var appearance: ChronosAppearance
     @ObservedObject var gps: GPS
-    @ObservedObject var link: PhoneLink
     let onSelect: (ChronosModule) -> Void
     let onSettings: () -> Void
 
     var body: some View {
         GeometryReader { geo in
-            let rowHeight = max(44, min(62, (geo.size.height - 117) / 2))
-            if geo.size.height >= 196 {
+            let rowHeight = max(44, min(76, (geo.size.height - 94) / 2))
+            if geo.size.height >= 184 {
                 menu(rowHeight: rowHeight)
             } else {
                 ScrollView { menu(rowHeight: 44) }
@@ -136,14 +135,6 @@ private struct HomePage: View {
                     .disabled(gps.recording || (gps.speed ?? 0) > 3).accessibilityLabel("Configuración")
             }
             tiles(rowHeight: rowHeight)
-            HStack(spacing: 4) {
-                Circle().fill(gps.goodSignal ? appearance.secondaryAccent : appearance.muted).frame(width: 6, height: 6)
-                Text(gps.quality).font(.system(size: 10, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
-                Spacer(minLength: 2)
-                Image(systemName: link.reachable ? "iphone" : "iphone.slash")
-                    .font(.system(size: 11)).accessibilityLabel(link.status)
-                if appearance.isNight { Image(systemName: "moon.fill").font(.system(size: 10)).accessibilityLabel("Modo noche") }
-            }.foregroundStyle(appearance.muted)
         }.padding(.horizontal, 3)
     }
 
@@ -250,3 +241,4 @@ private struct EnvironmentPage: View {
         }
     }
 }
+

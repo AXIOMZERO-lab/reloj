@@ -23,7 +23,7 @@ final class AtlasSender: ObservableObject {
     init() {
         if let d = UserDefaults.standard.data(forKey: key),
            let saved = try? JSONDecoder().decode(AtlasCheckpoint.self, from: d), saved.valid,
-           AtlasBlockDisk.size(AtlasStore.file) == saved.total {
+           AtlasBlockDisk.size(AtlasStore.url(saved.target)) == saved.total {
             plan = saved
             fraction = Double(saved.committed) / Double(saved.total)
             status = saved.paused ? "Pausado · listo para reanudar" : "Recuperando transferencia…"
@@ -52,14 +52,14 @@ final class AtlasSender: ObservableObject {
         }
         tick()
     }
-    func start() {
+    func start(_ package: AtlasPackage = .roads) {
         guard let session, session.activationState == .activated, session.isPaired, session.isWatchAppInstalled else {
             status = "Conecta el reloj e instala CHRONOS"; return
         }
         if plan == nil {
-            let size = AtlasBlockDisk.size(AtlasStore.file)
+            let size = AtlasBlockDisk.size(AtlasStore.url(package))
             guard size > 0 && size <= AtlasBlock.maximumSize else { status = "Mapa no disponible"; return }
-            plan = AtlasCheckpoint(id: UUID().uuidString, total: size)
+            plan = AtlasCheckpoint(id: UUID().uuidString, total: size, package: package)
             fraction = 0; done = false
         }
         guard var value = plan else { return }
@@ -140,10 +140,10 @@ final class AtlasSender: ObservableObject {
             do {
                 try AtlasBlockDisk.prepare()
                 guard AtlasBlockDisk.available() > Int64(AtlasBlock.bytes * 3) else { throw AtlasBlockError.space }
-                let raw = try AtlasBlock.read(AtlasStore.file, index: value.next, total: value.total)
+                let raw = try AtlasBlock.read(AtlasStore.url(value.target), index: value.next, total: value.total)
                 let (data, compressed) = AtlasBlock.encode(raw)
                 let block = AtlasBlock(id: value.id, total: value.total, index: value.next,
-                                       rawCount: raw.count, digest: AtlasBlock.hash(raw), compressed: compressed)
+                                       rawCount: raw.count, digest: AtlasBlock.hash(raw), compressed: compressed, package: value.target)
                 let url = AtlasBlockDisk.root.appendingPathComponent("out-" + value.id + "-" + String(value.next))
                 try data.write(to: url, options: .atomic)
                 AtlasBlockDisk.markExcluded(url)
@@ -202,7 +202,7 @@ final class AtlasSender: ObservableObject {
         if info["installed"] as? Bool == true && value.complete {
             fraction = 1; done = true; plan = nil; rate = 0; persist()
             cleanStages()
-            status = "Mapa instalado y validado en el reloj"
+            status = value.target.title + " · instalado en el reloj"
             return
         }
         // A receiver only acknowledges the final block after successful installation.
@@ -212,3 +212,4 @@ final class AtlasSender: ObservableObject {
         tick()
     }
 }
+

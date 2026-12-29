@@ -67,19 +67,19 @@ enum AtlasReceiver {
         guard block.valid else { throw AtlasBlockError.invalid }
         let defaults = UserDefaults.standard
         guard !(defaults.stringArray(forKey: cancelledKey) ?? []).contains(block.id) else { throw AtlasBlockError.cancelled }
-        if defaults.string(forKey: finishedKey) == block.id, AtlasStore.installed,
-           AtlasBlockDisk.size(AtlasStore.file) == block.total {
-            return AtlasCheckpoint(id: block.id, total: block.total, next: AtlasBlock.count(block.total))
+        if defaults.string(forKey: finishedKey) == block.id, AtlasStore.installed(block.target),
+           AtlasBlockDisk.size(AtlasStore.url(block.target)) == block.total {
+            return AtlasCheckpoint(id: block.id, total: block.total, next: AtlasBlock.count(block.total), package: block.target)
         }
         try AtlasBlockDisk.prepare()
         var state: AtlasCheckpoint
-        if let saved = load(), saved.id == block.id && saved.total == block.total {
+        if let saved = load(), saved.id == block.id && saved.total == block.total && saved.target == block.target {
             state = saved
         } else {
             guard block.index == 0 else { throw AtlasBlockError.order }
             purge()
             guard AtlasBlockDisk.available() > block.total + 32 * 1024 * 1024 else { throw AtlasBlockError.space }
-            state = AtlasCheckpoint(id: block.id, total: block.total)
+            state = AtlasCheckpoint(id: block.id, total: block.total, package: block.target)
             guard fm.createFile(atPath: partial.path, contents: nil) else { throw AtlasBlockError.space }
             AtlasBlockDisk.markExcluded(partial)
             try persist(state)
@@ -112,17 +112,18 @@ enum AtlasReceiver {
     private static func finish(_ state: AtlasCheckpoint, last block: AtlasBlock) throws {
         if fm.fileExists(atPath: partial.path) {
             guard AtlasBlockDisk.size(partial) == state.total else { throw AtlasBlockError.invalid }
-            try AtlasStore.adopt(partial)
+            try AtlasStore.adopt(partial, package: state.target)
         } else {
             // Recovery if the app stopped after atomic replacement but before writing receipt.
             guard block.index == AtlasBlock.count(state.total)-1,
-                  AtlasBlockDisk.size(AtlasStore.file) == state.total,
-                  AtlasBlock.hash(try AtlasBlock.read(AtlasStore.file, index: block.index, total: block.total)) == block.digest else {
+                  AtlasBlockDisk.size(AtlasStore.url(block.target)) == state.total,
+                  AtlasBlock.hash(try AtlasBlock.read(AtlasStore.url(block.target), index: block.index, total: block.total)) == block.digest else {
                 throw AtlasBlockError.missing
             }
-            try AtlasStore.validate(AtlasStore.file)
+            try AtlasStore.validate(AtlasStore.url(block.target), package: block.target)
         }
         UserDefaults.standard.set(state.id, forKey: finishedKey)
         purge()
     }
 }
+
