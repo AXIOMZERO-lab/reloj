@@ -21,6 +21,8 @@ workflows:
           swiftc Shared/MotoMath.swift Shared/TripSummary.swift Shared/ShortcutRouting.swift Shared/RideTelemetry.swift Shared/TripDeletion.swift Shared/RideTotals.swift scripts/moto-tests.swift -o /tmp/chronos-tests
           /tmp/chronos-tests
           python3 scripts/test_atlas.py
+          swiftc Shared/AtlasStore.swift Shared/AtlasBlocks.swift scripts/atlas-block-tests.swift -lsqlite3 -o /tmp/atlas-block-tests
+          /tmp/atlas-block-tests
       - name: Build iOS and embedded watchOS targets
         script: |
           set -euo pipefail
@@ -34,8 +36,8 @@ workflows:
           mkdir -p dist/Payload
           ditto build/Build/Products/Release-iphoneos/CHRONOS.app dist/Payload/CHRONOS.app
           python3 scripts/validate.py dist/Payload/CHRONOS.app
-          (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload CHRONOS-Atlas-1.9-unsigned.ipa)
-          unzip -t dist/CHRONOS-Atlas-1.9-unsigned.ipa
-          shasum -a 256 dist/CHRONOS-Atlas-1.9-unsigned.ipa
+          (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload CHRONOS-Atlas-1.10-unsigned.ipa)
+          unzip -t dist/CHRONOS-Atlas-1.10-unsigned.ipa
+          shasum -a 256 dist/CHRONOS-Atlas-1.10-unsigned.ipa
     artifacts:
-      - CHRONOS-Core/dist/CHRONOS-Atlas-1.9-unsigned.ipa
+      - CHRONOS-Core/dist/CHRONOS-Atlas-1.10-unsigned.ipa

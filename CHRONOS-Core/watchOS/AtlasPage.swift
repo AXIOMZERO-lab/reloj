@@ -13,6 +13,7 @@ struct AtlasPage: View {
     @State private var dragOrigin: AtlasPoint?
     @State private var loading = false
     @State private var confirmMapRemoval = false
+    @State private var confirmPartial = false
     private var radius: Double { AtlasPoint.world / pow(2, Double(zoom)) * 0.65 }
     private var location: AtlasPoint? {
         guard let p = gps.position, gps.goodSignal else { return nil }
@@ -88,7 +89,15 @@ struct AtlasPage: View {
                 Text("Importa Colombia.atlas en CHRONOS del iPhone y envíalo al reloj.").font(.caption2).multilineTextAlignment(.center)
                 Text(link.atlasStatus).font(.caption2).foregroundStyle(appearance.muted)
             }
+            if !link.atlasBusy && AtlasReceiver.hasPartial {
+                Button("Borrar descarga parcial", role: .destructive) { confirmPartial = true }
+                    .font(.system(size: 10)).buttonStyle(.plain)
+            }
         }
+        .alert("¿Borrar descarga parcial?", isPresented: $confirmPartial) {
+            Button("Eliminar", role: .destructive) { link.clearPartialAtlas() }
+            Button("Cancelar", role: .cancel) {}
+        } message: { Text("El envío deberá reiniciarse. No se elimina el mapa instalado.") }
         .alert("¿Eliminar mapa?", isPresented: $confirmMapRemoval) {
             Button("Eliminar", role: .destructive) { link.removeLocalAtlas() }
             Button("Cancelar", role: .cancel) {}

@@ -40,6 +40,10 @@ jobs:
           /tmp/chronos-moto-tests
       - name: Test offline map package
         run: python3 scripts/test_atlas.py
+      - name: Test compressed resumable blocks
+        run: |
+          swiftc Shared/AtlasStore.swift Shared/AtlasBlocks.swift scripts/atlas-block-tests.swift -lsqlite3 -o /tmp/atlas-block-tests
+          /tmp/atlas-block-tests
       - name: Generate project
         run: xcodegen generate
       - name: Compile device app and Watch companion
@@ -56,12 +60,12 @@ jobs:
           mkdir -p dist/Payload
           ditto build/Build/Products/Release-iphoneos/CHRONOS.app dist/Payload/CHRONOS.app
           python3 scripts/validate.py dist/Payload/CHRONOS.app
-          (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload CHRONOS-Atlas-1.9-unsigned.ipa)
-          unzip -t dist/CHRONOS-Atlas-1.9-unsigned.ipa
-          shasum -a 256 dist/CHRONOS-Atlas-1.9-unsigned.ipa
+          (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload CHRONOS-Atlas-1.10-unsigned.ipa)
+          unzip -t dist/CHRONOS-Atlas-1.10-unsigned.ipa
+          shasum -a 256 dist/CHRONOS-Atlas-1.10-unsigned.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: CHRONOS-Atlas-1.9-unsigned
-          path: CHRONOS-Core/dist/CHRONOS-Atlas-1.9-unsigned.ipa
+          name: CHRONOS-Atlas-1.10-unsigned
+          path: CHRONOS-Core/dist/CHRONOS-Atlas-1.10-unsigned.ipa
           if-no-files-found: error
           retention-days: 7

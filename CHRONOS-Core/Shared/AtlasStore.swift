@@ -80,6 +80,20 @@ enum AtlasStore {
         if installed { try FileManager.default.removeItem(at: file) }
     }
 
+    // The completed partial is on the same volume: move it instead of duplicating it.
+    static func adopt(_ source: URL) throws {
+        storageLock.lock()
+        defer { storageLock.unlock() }
+        try validate(source)
+        let fm = FileManager.default
+        if installed { _ = try fm.replaceItemAt(file, withItemAt: source) }
+        else { try fm.moveItem(at: source, to: file) }
+        var excluded = file
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? excluded.setResourceValues(values)
+    }
+
     static func install(_ source: URL) throws {
         storageLock.lock()
         defer { storageLock.unlock() }

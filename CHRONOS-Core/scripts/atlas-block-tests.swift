@@ -1,0 +1,29 @@
+import Foundation
+
+@main struct AtlasBlockTests {
+    static func main() throws {
+        let raw = Data(repeating: 42, count: 100_000)
+        let (packed, compression) = AtlasBlock.encode(raw)
+        precondition(compression && packed.count < raw.count)
+        let block = AtlasBlock(id: UUID().uuidString, total: Int64(raw.count), index: 0,
+                               rawCount: raw.count, digest: AtlasBlock.hash(raw), compressed: compression)
+        let decoded = try block.decode(packed)
+        precondition(decoded == raw)
+        var corrupted = packed
+        corrupted[0] ^= 0xFF
+        do { _ = try block.decode(corrupted); fatalError("Corrupted block accepted") }
+        catch { }
+        let size = Int64(AtlasBlock.bytes) * 2 + 123
+        var state = AtlasCheckpoint(id: block.id, total: size)
+        precondition(state.valid && AtlasBlock.count(size) == 3)
+        state.next = 2
+        precondition(state.committed == Int64(AtlasBlock.bytes) * 2 && !state.complete)
+        precondition(AtlasBlock.length(total: size, index: 2) == 123)
+        state.next += 1
+        precondition(state.complete && state.committed == size)
+        let encoded = try JSONEncoder().encode(state)
+        let resumed = try JSONDecoder().decode(AtlasCheckpoint.self, from: encoded)
+        precondition(resumed == state)
+        print("Atlas compression, hashes, checkpoint and last block tests passed")
+    }
+}

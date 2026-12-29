@@ -32,25 +32,9 @@ struct ChronosApp: App {
                         }
                         .padding()
                         .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 18))
-                        VStack(alignment: .leading, spacing: 10) {
-                            Label("Atlas · Mapas offline", systemImage: "map").font(.headline).foregroundStyle(amber)
-                            Text(link.atlasStatus).font(.caption).foregroundStyle(.secondary)
-                            if let importError { Text(importError).font(.caption).foregroundStyle(.orange) }
-                            if AtlasStore.installed { Text("Paquete en iPhone: " + AtlasStore.size).font(.caption) }
-                            Button("Importar Colombia.atlas") { showAtlasImporter = true; importError = nil }
-                                .buttonStyle(.bordered).disabled(link.atlasBusy)
-                            Button("Enviar mapa al Apple Watch") { link.sendAtlas() }
-                                .buttonStyle(.borderedProminent).tint(amber)
-                                .disabled(!AtlasStore.installed || link.atlasBusy)
-                            if AtlasStore.installed {
-                                Button("Eliminar copia del iPhone", role: .destructive) { confirmMapRemoval = true }
-                                    .font(.caption).disabled(link.atlasBusy)
-                            }
-                            if link.atlasBusy { ProgressView() }
-                            Text("La transferencia puede tardar. Una vez instalado, el reloj puede consultar las vías sin datos móviles.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }.padding().frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+                        AtlasTransferPanel(link: link, sender: link.atlasSender,
+                            importError: importError, onImport: { showAtlasImporter = true; importError = nil },
+                            onRemove: { confirmMapRemoval = true })
                         VStack(alignment: .leading, spacing: 8) {
                             Label("Kilometraje acumulado", systemImage: "gauge.with.dots.needle.67percent").font(.headline)
                             Text(metric(link.totalDistance / 1000, decimals: 2) + " km")
@@ -192,5 +176,75 @@ struct ChronosApp: App {
             }
             .preferredColorScheme(.dark)
         }
+    }
+}
+
+private struct AtlasTransferPanel: View {
+    @ObservedObject var link: PhoneLink
+    @ObservedObject var sender: AtlasSender
+    let importError: String?
+    let onImport: () -> Void
+    let onRemove: () -> Void
+    @State private var confirmCancel = false
+    private let accent = Color(red: 0.25, green: 0.88, blue: 0.76)
+    private func size(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Atlas · Mapas offline", systemImage: "map").font(.headline).foregroundStyle(accent)
+            Text(link.atlasStatus).font(.caption).foregroundStyle(.secondary)
+            if let importError { Text(importError).font(.caption).foregroundStyle(.orange) }
+            if AtlasStore.installed { Text("En iPhone: " + AtlasStore.size).font(.caption) }
+            if let plan = sender.plan {
+                HStack {
+                    Text("Colombia").font(.headline)
+                    Spacer()
+                    Image(systemName: "applewatch").foregroundStyle(accent)
+                }
+                Text(String(Int(sender.fraction * 100)) + "%")
+                    .font(.system(size: 38, weight: .heavy, design: .rounded)).monospacedDigit().foregroundStyle(accent)
+                ProgressView(value: sender.fraction).tint(accent)
+                HStack {
+                    Text(size(sender.confirmed) + " / " + size(plan.total) + " confirmados")
+                    Spacer()
+                    if sender.rate > 0 && !sender.paused {
+                        let remaining = Double(max(0, plan.total - sender.confirmed)) / sender.rate
+                        Text("≈ " + clockDuration(min(remaining, 86400)))
+                    }
+                }.font(.caption2).foregroundStyle(.secondary)
+                Label("Importación validada", systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(accent)
+                Label(sender.status, systemImage: sender.paused ? "pause.circle" : "arrow.right.arrow.left")
+                    .font(.caption).foregroundStyle(.secondary)
+                Label("Instalación final pendiente", systemImage: "circle").font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Button(sender.paused ? "Reanudar" : "Pausar") {
+                        if sender.paused { sender.start() } else { sender.pause() }
+                    }.buttonStyle(.borderedProminent).tint(accent)
+                    Button("Cancelar", role: .destructive) { confirmCancel = true }.buttonStyle(.bordered)
+                }
+            } else {
+                if sender.done {
+                    Label(sender.status, systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(accent)
+                } else { Text(sender.status).font(.caption).foregroundStyle(.secondary) }
+                Button("Importar Colombia.atlas", action: onImport)
+                    .buttonStyle(.bordered).disabled(link.atlasBusy)
+                Button("Enviar mapa al Apple Watch") { link.sendAtlas() }
+                    .buttonStyle(.borderedProminent).tint(accent)
+                    .disabled(!AtlasStore.installed || link.atlasBusy)
+                if AtlasStore.installed {
+                    Button("Eliminar copia del iPhone", role: .destructive, action: onRemove)
+                        .font(.caption).disabled(link.atlasBusy)
+                }
+                if link.atlasBusy { ProgressView() }
+            }
+            Text("La pausa conserva los bloques confirmados. Cancelar solicita eliminar la descarga parcial del reloj. El mapa instalado se conserva.")
+                .font(.caption2).foregroundStyle(.secondary)
+        }.padding().frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+        .alert("¿Cancelar y liberar descarga parcial?", isPresented: $confirmCancel) {
+            Button("Cancelar envío", role: .destructive) { sender.cancel() }
+            Button("Continuar", role: .cancel) {}
+        } message: { Text("Se eliminan los bloques parciales cuando el reloj reciba la orden. No se elimina el mapa instalado.") }
     }
 }

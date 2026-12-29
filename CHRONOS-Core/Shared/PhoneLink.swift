@@ -25,11 +25,17 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     private var deletion = TripDeletion(
         deleted: UserDefaults.standard.stringArray(forKey: "chronos.trips.deleted.v1") ?? [],
         pending: UserDefaults.standard.stringArray(forKey: "chronos.trips.deletePending.v1") ?? [])
+    #if os(iOS)
+    let atlasSender = AtlasSender()
+    #endif
     private let session: WCSession? = WCSession.isSupported() ? .default : nil
 
     override init() {
         super.init()
         AtlasStore.cleanInterruptedImports()
+        #if os(watchOS)
+        AtlasReceiver.recover()
+        #endif
         let defaults = UserDefaults.standard
         if let data = defaults.data(forKey: historyKey), let history = try? JSONDecoder().decode(RideHistory.self, from: data) {
             trips = history.trips.filter { deletion.permits($0.id) }
@@ -164,6 +170,18 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
 
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
         let kind = userInfo["kind"] as? String
+        #if os(iOS)
+        if kind == "atlasBlockAck" {
+            onMain { self.atlasSender.acknowledge(userInfo) }
+            return
+        }
+        #else
+        if kind == "atlasBlockCancel", let id = userInfo["id"] as? String {
+            AtlasReceiver.cancel(id)
+            onMain { self.atlasBusy = false; self.atlasStatus = "Transferencia cancelada" }
+            return
+        }
+        #endif
         if kind == "atlasAck" {
             onMain { self.atlasStatus = userInfo["status"] as? String ?? "Respuesta del reloj"; self.atlasBusy = false }
             return
@@ -226,6 +244,11 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     func removeLocalAtlas() {
+        #if os(iOS)
+        guard atlasSender.plan == nil else { atlasStatus = "Cancela o termina el envío primero"; return }
+        #else
+        guard !AtlasReceiver.hasPartial else { atlasStatus = "Cancela la transferencia desde el iPhone"; return }
+        #endif
         guard !atlasBusy, session?.outstandingFileTransfers.isEmpty != false else {
             atlasStatus = "Espera a que termine la transferencia"; return
         }
@@ -247,7 +270,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
 
     #if os(iOS)
     func importAtlas(_ url: URL) {
-        guard !atlasBusy, session?.outstandingFileTransfers.isEmpty != false else { return }
+        guard atlasSender.plan == nil, !atlasBusy, session?.outstandingFileTransfers.isEmpty != false else { return }
         atlasBusy = true
         atlasStatus = "Validando e importando…"
         DispatchQueue.global(qos: .utility).async {
@@ -265,45 +288,63 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     func sendAtlas() {
-        guard !atlasBusy, AtlasStore.installed else { return }
-        guard let session, session.activationState == .activated, session.isPaired, session.isWatchAppInstalled else {
-            atlasStatus = "Conecta el reloj e instala CHRONOS"; return
-        }
-        guard !session.outstandingFileTransfers.contains(where: { $0.file.metadata?["kind"] as? String == "atlas" }) else {
-            atlasStatus = "Transferencia pendiente"; return
-        }
-        atlasBusy = true
-        atlasStatus = "Enviando mapa al reloj…"
-        session.transferFile(AtlasStore.file, metadata: ["kind": "atlas"])
+        guard !atlasBusy else { return }
+        atlasSender.start()
     }
 
     func session(_ session: WCSession, didFinish fileTransfer: WCSessionFileTransfer, error: Error?) {
-        guard fileTransfer.file.metadata?["kind"] as? String == "atlas" else { return }
-        onMain {
-            self.atlasBusy = false
-            if let error { self.atlasStatus = error.localizedDescription }
-            else if self.atlasStatus == "Enviando mapa al reloj…" { self.atlasStatus = "Enviado; esperando validación del reloj" }
-        }
+        onMain { self.atlasSender.finished(fileTransfer, error: error) }
     }
     #else
+    func clearPartialAtlas() {
+        guard !atlasBusy else { return }
+        if let id = AtlasReceiver.cancelCurrent() {
+            if let session, session.activationState == .activated {
+                session.transferUserInfo(["kind":"atlasBlockAck", "id":id, "next":0, "error":"Descarga eliminada en el reloj; cancela el envío y comienza uno nuevo"])
+            }
+            atlasStatus = "Descarga parcial eliminada"
+            atlasRevision += 1
+        }
+    }
     func session(_ session: WCSession, didReceive file: WCSessionFile) {
-        guard file.metadata?["kind"] as? String == "atlas" else { return }
-        onMain { self.atlasBusy = true; self.atlasStatus = "Instalando mapa…" }
+        guard file.metadata?["kind"] as? String == "atlasBlock",
+              let data = file.metadata?["block"] as? Data,
+              let block = try? JSONDecoder().decode(AtlasBlock.self, from: data) else { return }
+        onMain { self.atlasBusy = true; self.atlasStatus = "Verificando bloque…" }
+        var ack: [String: Any] = ["kind": "atlasBlockAck", "id": block.id, "index": block.index, "next": 0]
         let status: String
         var success = false
         do {
-            try AtlasStore.install(file.fileURL)
-            status = "Mapa instalado · " + AtlasStore.size
-            success = true
-        } catch { status = "Mapa rechazado: " + error.localizedDescription }
+            let state = try AtlasReceiver.accept(block, url: file.fileURL)
+            ack["next"] = state.next
+            ack["installed"] = state.complete
+            success = state.complete
+            status = state.complete ? "Mapa instalado · " + AtlasStore.size :
+                "Recibido " + String(Int(Double(state.committed) / Double(state.total) * 100)) + "%"
+        } catch {
+            ack["next"] = AtlasReceiver.cursor(block.id)
+            ack["error"] = error.localizedDescription
+            status = "Envío pausado: " + error.localizedDescription
+        }
+        if session.activationState == .activated {
+            session.transferUserInfo(ack)
+            if session.isReachable { session.sendMessage(ack, replyHandler: nil, errorHandler: nil) }
+        }
         onMain {
             self.atlasStatus = status
             self.atlasBusy = false
             if success { self.atlasRevision += 1 }
-            if session.activationState == .activated { session.transferUserInfo(["kind":"atlasAck", "status":status]) }
         }
     }
     #endif
+
+    func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        #if os(iOS)
+        if message["kind"] as? String == "atlasBlockAck" {
+            onMain { self.atlasSender.acknowledge(message) }
+        }
+        #endif
+    }
 
     func ping() {
         guard let session, session.activationState == .activated, session.isReachable else {
@@ -328,7 +369,10 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
             #if os(watchOS)
             onMain { self.syncTrips() }
             #else
-            onMain { self.receiveOdometer(session.receivedApplicationContext) }
+            onMain {
+                self.receiveOdometer(session.receivedApplicationContext)
+                self.atlasSender.activate(session)
+            }
             #endif
         }
     }
@@ -349,6 +393,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
 
     func sessionWatchStateDidChange(_ session: WCSession) {
         updateStatus(session)
+        if session.activationState == .activated { onMain { self.atlasSender.activate(session) } }
     }
     #endif
 
