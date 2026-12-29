@@ -16,7 +16,7 @@ struct ChronosSettings: View {
                 HStack {
                     Circle().fill(appearance.accent).frame(width: 13, height: 13)
                     Circle().fill(appearance.secondaryAccent).frame(width: 13, height: 13)
-                    Text("ORVEX").font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    Text("AXIORVAN").font(.system(size: 12, weight: .semibold, design: .monospaced))
                     Spacer()
                     Text("68").font(.system(size: CGFloat(24 * appearance.speedScale), weight: .bold, design: .rounded))
                         .monospacedDigit()
@@ -54,7 +54,7 @@ struct ChronosSettings: View {
                     Text("Precisión velocidad ± \(metric(accuracy, decimals: 1)) km/h").font(.caption2)
                 }
                 section("CARÁTULAS Y WIDGETS")
-                Text("Carátula → Editar → Complicaciones → ORVEX.").font(.caption2).foregroundStyle(appearance.muted)
+                Text("Carátula → Editar → Complicaciones → AXIORVAN.").font(.caption2).foregroundStyle(appearance.muted)
                 section("SIRI Y ATAJOS")
                 Button("Actualizar registro de atajos") {
                     ChronosAppShortcuts.updateAppShortcutParameters()
@@ -64,7 +64,7 @@ struct ChronosSettings: View {
                     Text("Registro solicitado.")
                         .font(.caption2).foregroundStyle(appearance.muted)
                 }
-                Text("Botón Acción → Atajos → Menú CHRONOS.").font(.caption2).foregroundStyle(appearance.muted)
+                Text("Botón Acción → Atajos → Menú AXIORVAN.").font(.caption2).foregroundStyle(appearance.muted)
                 Button("Restablecer apariencia", role: .destructive) { confirmReset = true }
                     .font(.caption)
                     .confirmationDialog("Restablecer preferencias visuales", isPresented: $confirmReset) {

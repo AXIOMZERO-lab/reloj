@@ -5,7 +5,7 @@ struct ServiceRecord: Codable, Identifiable {
     var id = UUID()
     var name: String
     var interval: Double
-    var at: Double // ORVEX kilometers at completion
+    var at: Double // AXIORVAN kilometers at completion
     var date: Date
 }
 struct FuelRecord: Codable, Identifiable {
@@ -89,7 +89,7 @@ struct GaragePanel: View {
                     name = store.vehicle; value = store.odometer(total).map { metric($0, decimals: 1) } ?? ""
                     edit = true
                 }
-                Text("Distancia GPS de ORVEX: " + metric(total, decimals: 1) + " km").font(.caption).foregroundStyle(.secondary)
+                Text("Distancia GPS de AXIORVAN: " + metric(total, decimals: 1) + " km").font(.caption).foregroundStyle(.secondary)
             }.orvCard()
             HStack {
                 Text("Mantenimiento").font(.headline)

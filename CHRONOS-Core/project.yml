@@ -19,7 +19,7 @@ targets:
     info:
       path: Generated/iOS-Info.plist
       properties:
-        CFBundleDisplayName: ORVEX
+        CFBundleDisplayName: AXIORVAN
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -40,7 +40,7 @@ targets:
     info:
       path: Generated/watchOS-Info.plist
       properties:
-        CFBundleDisplayName: ORVEX
+        CFBundleDisplayName: AXIORVAN
         WKApplication: true
         CFBundleURLTypes:
           - CFBundleURLName: com.chronos.app.watchkitapp.modules
@@ -51,8 +51,8 @@ targets:
         WKCompanionAppBundleIdentifier: com.chronos.app
         WKWatchOnly: false
         WKRunsIndependentlyOfCompanionApp: false
-        NSLocationWhenInUseUsageDescription: ORVEX utiliza la ubicación para medir velocidad, distancia y puntos de referencia; durante un viaje manual o automático habilitado por ti puede registrar ubicación en segundo plano.
-        NSMotionUsageDescription: ORVEX usa el altímetro para mostrar la elevación y la presión atmosférica.
+        NSLocationWhenInUseUsageDescription: AXIORVAN utiliza la ubicación para medir velocidad, distancia y puntos de referencia; durante un viaje manual o automático habilitado por ti puede registrar ubicación en segundo plano.
+        NSMotionUsageDescription: AXIORVAN usa el altímetro para mostrar la elevación y la presión atmosférica.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.chronos.app.watchkitapp
@@ -71,7 +71,7 @@ targets:
     info:
       path: Generated/Widgets-Info.plist
       properties:
-        CFBundleDisplayName: ORVEX
+        CFBundleDisplayName: AXIORVAN
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:

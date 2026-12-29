@@ -129,7 +129,7 @@ struct AtlasPage: View {
                     Spacer(minLength: 0)
                     Image(systemName: "map").font(.largeTitle).foregroundStyle(appearance.secondaryAccent)
                     Text("Mapa sin descargar").font(.headline)
-                    Text("Importa Colombia.atlas en CHRONOS del iPhone y envíalo al reloj.").font(.caption2).multilineTextAlignment(.center)
+                    Text("Importa Colombia.atlas en AXIORVAN del iPhone y envíalo al reloj.").font(.caption2).multilineTextAlignment(.center)
                     Text(link.atlasStatus).font(.caption2).foregroundStyle(appearance.muted)
                     Spacer(minLength: 0)
                 }

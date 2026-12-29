@@ -104,7 +104,7 @@ private struct OrvexPhone: View {
             ToolbarItem(placement: .topBarLeading) {
                 HStack(spacing: 7) {
                     Image(systemName: "location.north.circle").foregroundStyle(accent)
-                    Text("ORVEX").font(.system(size: 20, weight: .heavy, design: .rounded)).tracking(2)
+                    Text("AXIORVAN").font(.system(size: 20, weight: .heavy, design: .rounded)).tracking(2)
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {

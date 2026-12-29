@@ -103,7 +103,7 @@ private struct ModuleComplication: View {
         }
         .containerBackground(for: .widget) { Color.clear }
         .widgetURL(module.command.widgetURL)
-        .accessibilityLabel("Abrir " + module.title + " en CHRONOS")
+        .accessibilityLabel("Abrir " + module.title + " en AXIORVAN")
     }
 }
 
@@ -112,7 +112,7 @@ private func moduleConfiguration(_ module: Module) -> some WidgetConfiguration {
     StaticConfiguration(kind: "chronos." + module.rawValue, provider: ModuleProvider()) { _ in
         ModuleComplication(module: module)
     }
-    .configurationDisplayName("CHRONOS · " + module.title)
+    .configurationDisplayName("AXIORVAN · " + module.title)
     .description(module.detail)
     .supportedFamilies([.accessoryCircular, .accessoryRectangular, .accessoryInline, .accessoryCorner])
 }

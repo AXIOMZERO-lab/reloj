@@ -36,8 +36,8 @@ workflows:
           mkdir -p dist/Payload
           ditto build/Build/Products/Release-iphoneos/CHRONOS.app dist/Payload/CHRONOS.app
           python3 scripts/validate.py dist/Payload/CHRONOS.app
-          (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload ORVEX-2.0-unsigned.ipa)
-          unzip -t dist/ORVEX-2.0-unsigned.ipa
-          shasum -a 256 dist/ORVEX-2.0-unsigned.ipa
+          (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload AXIORVAN-2.0-unsigned.ipa)
+          unzip -t dist/AXIORVAN-2.0-unsigned.ipa
+          shasum -a 256 dist/AXIORVAN-2.0-unsigned.ipa
     artifacts:
-      - CHRONOS-Core/dist/ORVEX-2.0-unsigned.ipa
+      - CHRONOS-Core/dist/AXIORVAN-2.0-unsigned.ipa

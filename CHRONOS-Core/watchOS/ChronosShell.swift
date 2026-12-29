@@ -126,7 +126,7 @@ private struct HomePage: View {
         VStack(spacing: 4) {
             HStack {
                 Image(systemName: "location.north.circle").font(.system(size: 19, weight: .semibold)).foregroundStyle(appearance.accent)
-                Text("ORVEX").font(.system(size: 18, weight: .heavy, design: .rounded)).tracking(1.2)
+                Text("AXIORVAN").font(.system(size: 17, weight: .heavy, design: .rounded)).tracking(0.8)
                     .foregroundStyle(appearance.ink).lineLimit(1).minimumScaleFactor(0.7)
                 Spacer(minLength: 1)
                 Button(action: onSettings) {

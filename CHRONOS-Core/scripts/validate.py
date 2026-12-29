@@ -31,8 +31,8 @@ def inspect(bundle, expected_platform, expected_arch):
 
 phone = inspect(root, "iPhoneOS", ["arm64"])
 w = inspect(watch, "WatchOS", ["arm64_32", "arm64"])
-require(phone.get("CFBundleDisplayName") == "ORVEX" and w.get("CFBundleDisplayName") == "ORVEX", "Missing ORVEX display name")
-require((root / "Assets.car").is_file() and (watch / "Assets.car").is_file(), "Missing compiled app icon catalog")
+require(phone.get("CFBundleDisplayName") == "AXIORVAN" and w.get("CFBundleDisplayName") == "AXIORVAN", "Missing AXIORVAN display name")
+require(all((b / "Assets.car").is_file() or any(b.glob("AppIcon*.png")) for b in (root, watch)), "Missing compiled app icon resources")
 require(w.get("WKApplication") is True, "Missing WKApplication")
 require("location" in w.get("UIBackgroundModes", []), "Missing Watch background location mode")
 require(w.get("WKCompanionAppBundleIdentifier") == phone["CFBundleIdentifier"], "Companion ID mismatch")

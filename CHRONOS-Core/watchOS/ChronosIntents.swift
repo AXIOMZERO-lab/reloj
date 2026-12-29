@@ -25,7 +25,7 @@ enum ChronosIntentMailbox {
 }
 
 struct OpenChronosIntent: AppIntent {
-    static var title: LocalizedStringResource = "Menú CHRONOS"
+    static var title: LocalizedStringResource = "Menú AXIORVAN"
     static var openAppWhenRun: Bool { true } // watchOS 10–11 compatibility
     @available(watchOS 26.0, *)
     static var supportedModes: IntentModes { .foreground(.immediate) }
@@ -119,7 +119,7 @@ struct ChronosAppShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: OpenChronosIntent(),
                     phrases: ["Menú de \(.applicationName)", "Abrir menú de \(.applicationName)"],
-                    shortTitle: "Menú CHRONOS", systemImageName: "square.grid.2x2")
+                    shortTitle: "Menú AXIORVAN", systemImageName: "square.grid.2x2")
         AppShortcut(intent: OpenMotoIntent(),
                     phrases: ["Modo Moto de \(.applicationName)", "Abrir Moto en \(.applicationName)"],
                     shortTitle: "Abrir Moto", systemImageName: "gauge")

@@ -133,7 +133,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     private func persistDeletion() {
         UserDefaults.standard.set(Array(deletion.deleted), forKey: "chronos.trips.deleted.v1")
         UserDefaults.standard.set(Array(deletion.pending), forKey: "chronos.trips.deletePending.v1")
-        for id in deletion.deleted.compactMap { UUID(uuidString: $0) } { RouteArchive.remove(id) }
+        for id in deletion.deleted.compactMap({ UUID(uuidString: $0) }) { RouteArchive.remove(id) }
         routeRevision += 1
         trips.removeAll { !deletion.permits($0.id) }
         // Acknowledgements for deleted trips are redundant with durable tombstones.
