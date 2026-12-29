@@ -91,7 +91,7 @@ struct MotoPage: View {
             }.frame(height: 23)
             HStack(spacing: 4) {
                 Circle().fill(gps.recording ? appearance.accent : appearance.muted).frame(width: 5, height: 5)
-                Text(gps.recording ? (gps.sessionPaused ? "Pausa" : (gps.backgroundEnabled ? "REC" : "REC FG")) : "Listo")
+                Text(gps.recording ? (gps.sessionPaused ? "Pausa" : (gps.automaticRide ? "AUTO REC" : (gps.backgroundEnabled ? "REC" : "REC FG"))) : (gps.autoArmed ? "AUTO" : "Listo"))
                     .font(.system(size: 9, weight: .semibold)).foregroundStyle(appearance.muted)
                 Text(clockDuration(gps.recording ? gps.elapsed : 0))
                     .font(.system(size: 10, design: .monospaced)).monospacedDigit().foregroundStyle(appearance.ink)

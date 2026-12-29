@@ -6,6 +6,32 @@ import Foundation
     }
     static func near(_ a: Double, _ b: Double) -> Bool { abs(a-b) < 0.001 }
     static func main() {
+        var auto = AutoRideGate()
+        let autoTime = Date(timeIntervalSince1970: 10_000)
+        for second in 0...12 {
+            let event = auto.observe(time: autoTime.addingTimeInterval(Double(second)), kmh: 25, automaticRide: false)
+            check(event == (second == 12 ? .start : .none), "automatic start threshold")
+        }
+        for second in 13...30 {
+            check(auto.observe(time: autoTime.addingTimeInterval(Double(second)), kmh: 0, automaticRide: true) == .none, "red light not end")
+        }
+        check(auto.observe(time: autoTime.addingTimeInterval(31), kmh: 24, automaticRide: true) == .none, "resume")
+        for second in 32...212 {
+            let event = auto.observe(time: autoTime.addingTimeInterval(Double(second)), kmh: 0, automaticRide: true)
+            check(event == (second == 212 ? .finish : .none), "automatic finish threshold")
+        }
+        for second in 0...30 {
+            check(auto.observe(time: autoTime.addingTimeInterval(Double(second)), kmh: 6, automaticRide: false) == .none, "walking not ride")
+        }
+        check(auto.observe(time: autoTime.addingTimeInterval(40), kmh: 30, automaticRide: false) == .none, "candidate")
+        check(auto.observe(time: autoTime.addingTimeInterval(90), kmh: 30, automaticRide: false) == .none, "GPS gap resets candidate")
+        let routeStart = RouteSample(time: autoTime, latitude: 2.4, longitude: -76.6, elevation: 1700, speed: 20, segment: true)
+        let routeEnd = RouteSample(time: autoTime.addingTimeInterval(1), latitude: 2.401, longitude: -76.6, elevation: nil, speed: 25, segment: false)
+        let encoder = JSONEncoder()
+        var routeData = try! encoder.encode(routeStart); routeData.append(10)
+        routeData.append(Data("invalid\\n".utf8)); routeData.append(try! encoder.encode(routeEnd)); routeData.append(10)
+        routeData.append(try! encoder.encode(routeStart))
+        check(RouteArchive.decode(routeData) == [routeStart, routeEnd], "route recovery and duplicate rejection")
         check(near(MotoMath.signedAngle(1-359),2), "cross north right")
         check(near(MotoMath.signedAngle(359-1),-2), "cross north left")
         let head = MotoMath.wind(speed: 20, from: 0, course: 0, vehicleSpeed: 60)!

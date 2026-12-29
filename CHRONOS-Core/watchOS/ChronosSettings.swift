@@ -16,7 +16,7 @@ struct ChronosSettings: View {
                 HStack {
                     Circle().fill(appearance.accent).frame(width: 13, height: 13)
                     Circle().fill(appearance.secondaryAccent).frame(width: 13, height: 13)
-                    Text("CHRONOS").font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    Text("ORVEX").font(.system(size: 12, weight: .semibold, design: .monospaced))
                     Spacer()
                     Text("68").font(.system(size: CGFloat(24 * appearance.speedScale), weight: .bold, design: .rounded))
                         .monospacedDigit()
@@ -38,6 +38,8 @@ struct ChronosSettings: View {
                 choice("Al iniciar", selection: $appearance.launch, options: ChronosModule.allCases, title: { $0.label })
                 section("MOTO")
                 choice("Rotación", selection: $appearance.rotation, options: [0, 90, 180, 270], title: { "\($0)°" })
+                Toggle("Registro auto en Moto", isOn: $appearance.autoRide)
+                Text("Detecta movimiento vehicular solo con Moto abierto.").font(.caption2).foregroundStyle(appearance.muted)
                 Toggle("Inclinación", isOn: $appearance.showLean)
                 Toggle("Viento", isOn: $appearance.showWind)
                 Text("Inclinación estimada por GPS.").font(.caption2).foregroundStyle(appearance.muted)
@@ -52,7 +54,7 @@ struct ChronosSettings: View {
                     Text("Precisión velocidad ± \(metric(accuracy, decimals: 1)) km/h").font(.caption2)
                 }
                 section("CARÁTULAS Y WIDGETS")
-                Text("Carátula → Editar → Complicaciones → CHRONOS.").font(.caption2).foregroundStyle(appearance.muted)
+                Text("Carátula → Editar → Complicaciones → ORVEX.").font(.caption2).foregroundStyle(appearance.muted)
                 section("SIRI Y ATAJOS")
                 Button("Actualizar registro de atajos") {
                     ChronosAppShortcuts.updateAppShortcutParameters()

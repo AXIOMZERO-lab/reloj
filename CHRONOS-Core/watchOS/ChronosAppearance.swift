@@ -89,6 +89,7 @@ final class ChronosAppearance: ObservableObject {
     @Published var nightEnd: Int { didSet { defaults.set(nightEnd, forKey: "chronos.appearance.nightEnd") } }
     @Published var launch: ChronosModule { didSet { defaults.set(launch.rawValue, forKey: "chronos.appearance.launch") } }
     @Published var rotation: Int { didSet { defaults.set(rotation, forKey: "chronos.moto.rotation") } }
+    @Published var autoRide: Bool { didSet { defaults.set(autoRide, forKey: "chronos.moto.autoRide") } }
     @Published var showLean: Bool { didSet { defaults.set(showLean, forKey: "chronos.appearance.lean") } }
     @Published var showWind: Bool { didSet { defaults.set(showWind, forKey: "chronos.appearance.wind") } }
     @Published private var now = Date()
@@ -104,6 +105,7 @@ final class ChronosAppearance: ObservableObject {
         nightEnd = min(23, max(0, d.object(forKey: "chronos.appearance.nightEnd") as? Int ?? 6))
         launch = ChronosModule(rawValue: d.string(forKey: "chronos.appearance.launch") ?? "") ?? .home
         rotation = MotoMath.normalizedRotation(d.integer(forKey: "chronos.moto.rotation"))
+        autoRide = d.bool(forKey: "chronos.moto.autoRide")
         showLean = d.object(forKey: "chronos.appearance.lean") as? Bool ?? true
         showWind = d.object(forKey: "chronos.appearance.wind") as? Bool ?? true
     }
@@ -122,7 +124,7 @@ final class ChronosAppearance: ObservableObject {
     var line: Color { isNight ? accent.opacity(0.30) : Color(red: 0.17, green: 0.20, blue: 0.25) }
     var surface: Color { isNight ? Color(red: 0.10, green: 0.035, blue: 0.01) : Color(red: 0.065, green: 0.08, blue: 0.11) }
     func moduleColor(_ module: ChronosModule) -> Color {
-        isNight ? accent : (module == .moto ? palette.primary : module.accent)
+        isNight ? accent : (module == .explorer || module == .atlas || module == .environment ? palette.secondary : palette.primary)
     }
     func reset() {
         palette = .pulse; night = .day; scale = 1; speedScale = 1; nightIntensity = 0.8

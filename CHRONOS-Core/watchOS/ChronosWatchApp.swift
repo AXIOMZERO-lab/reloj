@@ -22,6 +22,11 @@ struct ChronosWatchApp: App {
             .onReceive(clock) { _ in appearance.refresh() }
             .preferredColorScheme(.dark)
             .onAppear {
+                gps.onAutoFinished = { [weak gps = gps, weak link = link] trip in
+                    guard let gps, let link, link.saveTrip(trip) else { return }
+                    gps.acknowledgeTrip(trip.id); link.syncTrips()
+                    WKInterfaceDevice.current().play(.success)
+                }
                 if let trip = gps.pendingTrip, link.saveTrip(trip) { gps.acknowledgeTrip(trip.id) }
                 if phase == .active { gps.begin(); link.syncTrips(); appearance.refresh() }
             }

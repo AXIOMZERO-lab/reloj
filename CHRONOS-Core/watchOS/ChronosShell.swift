@@ -42,6 +42,8 @@ struct ChronosShell: View {
             updateSensorDemand()
         }
         .onChange(of: selected) { _, _ in updateSensorDemand() }
+        .onChange(of: appearance.autoRide) { _, _ in updateSensorDemand() }
+        .onChange(of: settings) { _, _ in updateSensorDemand() }
         .onOpenURL { url in
             guard let command = ShortcutCommand.fromWidgetURL(url) else { return }
             ChronosIntentMailbox.submit(command)
@@ -59,6 +61,7 @@ struct ChronosShell: View {
     }
 
     private func updateSensorDemand() {
+        gps.setAutoArmed(selected == .moto && appearance.autoRide && !settings)
         gps.setDemand(precision: selected == .moto || selected == .explorer || selected == .atlas,
                       heading: selected == .explorer)
     }
@@ -122,7 +125,8 @@ private struct HomePage: View {
     private func menu(rowHeight: CGFloat) -> some View {
         VStack(spacing: 4) {
             HStack {
-                Text("CHRONOS").font(.system(size: 18, weight: .bold, design: .monospaced))
+                Image(systemName: "location.north.circle").font(.system(size: 19, weight: .semibold)).foregroundStyle(appearance.accent)
+                Text("ORVEX").font(.system(size: 18, weight: .heavy, design: .rounded)).tracking(1.2)
                     .foregroundStyle(appearance.ink).lineLimit(1).minimumScaleFactor(0.7)
                 Spacer(minLength: 1)
                 Button(action: onSettings) {
@@ -183,6 +187,9 @@ private struct HomePage: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: height)
             .background(appearance.surface, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(alignment: .topLeading) {
+                Capsule().fill(color).frame(width: 18, height: 2).padding(.leading, 9).padding(.top, 3)
+            }
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(color.opacity(0.35), lineWidth: 1))
             .contentShape(Rectangle())
         }.buttonStyle(.plain)

@@ -8,8 +8,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.12"
-    CURRENT_PROJECT_VERSION: "13"
+    MARKETING_VERSION: "2.0"
+    CURRENT_PROJECT_VERSION: "14"
     CODE_SIGN_STYLE: Automatic
 targets:
   CHRONOS:
@@ -19,13 +19,14 @@ targets:
     info:
       path: Generated/iOS-Info.plist
       properties:
-        CFBundleDisplayName: CHRONOS
+        CFBundleDisplayName: ORVEX
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.chronos.app
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1"
         SUPPORTS_MACCATALYST: NO
     dependencies:
@@ -39,7 +40,7 @@ targets:
     info:
       path: Generated/watchOS-Info.plist
       properties:
-        CFBundleDisplayName: CHRONOS
+        CFBundleDisplayName: ORVEX
         WKApplication: true
         CFBundleURLTypes:
           - CFBundleURLName: com.chronos.app.watchkitapp.modules
@@ -50,11 +51,12 @@ targets:
         WKCompanionAppBundleIdentifier: com.chronos.app
         WKWatchOnly: false
         WKRunsIndependentlyOfCompanionApp: false
-        NSLocationWhenInUseUsageDescription: CHRONOS utiliza la ubicación para medir velocidad, distancia y puntos de referencia; durante un viaje iniciado por ti puede registrar ubicación en segundo plano.
-        NSMotionUsageDescription: CHRONOS usa el altímetro para mostrar la elevación y la presión atmosférica.
+        NSLocationWhenInUseUsageDescription: ORVEX utiliza la ubicación para medir velocidad, distancia y puntos de referencia; durante un viaje manual o automático habilitado por ti puede registrar ubicación en segundo plano.
+        NSMotionUsageDescription: ORVEX usa el altímetro para mostrar la elevación y la presión atmosférica.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.chronos.app.watchkitapp
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "4"
     dependencies:
       - sdk: libsqlite3.tbd
@@ -69,7 +71,7 @@ targets:
     info:
       path: Generated/Widgets-Info.plist
       properties:
-        CFBundleDisplayName: CHRONOS
+        CFBundleDisplayName: ORVEX
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     settings:

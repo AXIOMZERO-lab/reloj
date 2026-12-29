@@ -30,6 +30,16 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published private(set) var pressure: Double?
     @Published private(set) var permission = "Sin comprobar"
     @Published private(set) var recording = false
+    @Published private(set) var automaticRide = false
+    @Published private(set) var autoArmed = false
+    var onAutoFinished: ((TripSummary) -> Void)?
+    private var autoGate = AutoRideGate()
+    private var autoBuffer: [CLLocation] = []
+    private var autoBlockedUntil: Date?
+    private var routeBuffer: [RouteSample] = []
+    private var routeBreak = true
+    private var routeCount = 0
+    private var lastRouteAt: Date?
     @Published private(set) var elapsed: TimeInterval = 0
     @Published private(set) var distance: Double = 0
     @Published private(set) var maxSpeed: Double?
@@ -71,6 +81,8 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
         let completed: Bool
         var telemetry: RideTelemetry? = nil
         var wallDuration: Double? = nil
+        var automatic: Bool? = nil
+        var routeCount: Int? = nil
     }
     private(set) var pendingTrip: TripSummary?
     private let waypointKey = "chronos.waypoint.v1"
@@ -111,6 +123,10 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     // Economical sampling in menus; keep high accuracy in map/compass/moto or any active ride.
+    func setAutoArmed(_ enabled: Bool) {
+        if enabled != autoArmed { autoGate.reset(); autoBuffer.removeAll(); autoArmed = enabled }
+    }
+
     func setDemand(precision: Bool, heading: Bool) {
         precisionRequested = precision
         headingRequested = heading
@@ -151,6 +167,7 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
     func end() {
         guard foreground || active else { return }
         foreground = false
+        if !recording { autoGate.reset(); autoBuffer.removeAll() }
         manager.stopUpdatingHeading()
         sensorGeneration += 1
         altimeter.stopRelativeAltitudeUpdates()
@@ -183,10 +200,12 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
         }
     }
 
-    func startTrip() {
+    func startTrip(automatic: Bool = false, startedAt: Date? = nil) {
         guard !recording, pendingTrip == nil else { return }
         recording = true
-        tripDate = Date()
+        automaticRide = automatic
+        routeBuffer.removeAll(); routeBreak = true; routeCount = 0; lastRouteAt = nil
+        tripDate = startedAt ?? Date()
         currentID = UUID()
         sessionPaused = !active
         elapsed = 0
@@ -201,17 +220,20 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
         lastDistanceFix = nil
         configureSampling()
         if active { syncPermission() }
+        if let startedAt, active { segmentStart = startedAt }
         checkpoint()
     }
 
     func finishTrip() -> TripSummary? {
         guard recording, let tripDate, let currentID else { return nil }
         pauseSegment()
+        flushRoute()
         let trip = TripSummary(id: currentID, date: tripDate, duration: elapsed, distance: distance, maxSpeed: maxSpeed, ascent: ascent,
-                               telemetry: telemetry, wallDuration: max(0, Date().timeIntervalSince(tripDate)))
+                               telemetry: telemetry, wallDuration: max(0, Date().timeIntervalSince(tripDate)), automatic: automaticRide, routeCount: routeCount > 0 ? routeCount : nil)
         pendingTrip = trip
         checkpoint(completed: true)
         recording = false
+        automaticRide = false; autoGate.reset(); autoBuffer.removeAll(); autoBlockedUntil = Date().addingTimeInterval(60)
         configureBackground(false)
         configureSampling()
         sessionPaused = false
@@ -226,9 +248,10 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     private func checkpoint(completed: Bool = false) {
         guard let currentID, let tripDate else { return }
+        flushRoute()
         let snapshot = Checkpoint(id: currentID, date: tripDate, elapsed: elapsed, distance: distance,
                                   maxSpeed: maxSpeed, ascent: ascent, completed: completed,
-                                  telemetry: telemetry, wallDuration: max(0, Date().timeIntervalSince(tripDate)))
+                                  telemetry: telemetry, wallDuration: max(0, Date().timeIntervalSince(tripDate)), automatic: automaticRide, routeCount: routeCount)
         if let data = try? JSONEncoder().encode(snapshot) {
             UserDefaults.standard.set(data, forKey: checkpointKey)
             lastCheckpoint = Date()
@@ -241,12 +264,14 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
         if value.completed {
             pendingTrip = TripSummary(id: value.id, date: value.date, duration: value.elapsed,
                                       distance: value.distance, maxSpeed: value.maxSpeed, ascent: value.ascent,
-                                      telemetry: value.telemetry, wallDuration: value.wallDuration)
+                                      telemetry: value.telemetry, wallDuration: value.wallDuration, automatic: value.automatic, routeCount: value.routeCount)
         } else {
             currentID = value.id; tripDate = value.date
             elapsed = value.elapsed; accumulated = value.elapsed; distance = value.distance
             maxSpeed = value.maxSpeed; ascent = value.ascent
             telemetry = value.telemetry ?? RideTelemetry(); telemetry.breakContinuity()
+            automaticRide = value.automatic ?? false
+            routeCount = RouteArchive.read(value.id).count; routeBreak = true
             recording = true; sessionPaused = true
         }
     }
@@ -270,6 +295,7 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
     private func pauseSegment() {
         if let segmentStart { accumulated += max(0, Date().timeIntervalSince(segmentStart)) }
         segmentStart = nil
+        routeBreak = true; flushRoute()
         telemetry.breakContinuity()
         turnEstimator.reset(); liveLean.reset(); publishLean()
         elapsed = accumulated
@@ -380,6 +406,27 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
         if leanIsRecent != liveLean.isRecent { leanIsRecent = liveLean.isRecent }
     }
 
+    private func flushRoute() {
+        guard let id = currentID, !routeBuffer.isEmpty else { return }
+        do {
+            try RouteArchive.append(routeBuffer, id: id)
+            routeCount += routeBuffer.count; routeBuffer.removeAll()
+        } catch {
+            // Bound memory if storage is exhausted. A later valid segment can still be saved.
+            if routeBuffer.count > 250 { routeBuffer.removeAll(); routeBreak = true }
+        }
+    }
+
+    private func routePoint(_ fix: CLLocation, speed: Double?) {
+        guard lastRouteAt.map({ fix.timestamp > $0 }) ?? true else { return }
+        routeBuffer.append(RouteSample(time: fix.timestamp, latitude: fix.coordinate.latitude,
+                                       longitude: fix.coordinate.longitude,
+                                       elevation: (0...50).contains(fix.verticalAccuracy) && fix.altitude.isFinite ? fix.altitude : nil,
+                                       speed: speed, segment: routeBreak))
+        routeBreak = false; lastRouteAt = fix.timestamp
+        if routeBuffer.count >= 20 { flushRoute() }
+    }
+
     private func handleFix(_ fix: CLLocation, now: Date) {
         let live = MotoMath.fresh(fix.timestamp, now: now, limit: 12)
         let rideFix = recording && MotoMath.acceptsRideFix(fix.timestamp, now: now, segmentStart: segmentStart)
@@ -387,6 +434,25 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
         guard (live || rideFix), fix.horizontalAccuracy >= 0, fix.horizontalAccuracy.isFinite,
               CLLocationCoordinate2DIsValid(fix.coordinate),
               lastProcessedFix.map({ fix.timestamp > $0 }) ?? true else { return }
+        let motionSpeed = RideSpeed.direct(speed: fix.speed, speedAccuracy: fix.speedAccuracy, horizontalAccuracy: fix.horizontalAccuracy)
+        let trusted = motionSpeed?.approximate == false ? motionSpeed?.kmh : nil
+        if !recording && foreground && autoArmed && pendingTrip == nil &&
+            (autoBlockedUntil.map { now >= $0 } ?? true) && MotoMath.fresh(fix.timestamp, now: now, limit: 3) {
+            if let trusted, trusted >= 18 {
+                if let previous = autoBuffer.last, fix.timestamp.timeIntervalSince(previous.timestamp) > 15 { autoBuffer.removeAll() }
+                autoBuffer.append(fix)
+                if autoBuffer.count > 40 { autoBuffer.removeFirst() }
+            } else { autoBuffer.removeAll() }
+            if autoGate.observe(time: fix.timestamp, kmh: trusted, automaticRide: false) == .start {
+                let buffered = autoBuffer; autoBuffer.removeAll()
+                startTrip(automatic: true, startedAt: buffered.first?.timestamp)
+                if recording {
+                    lastProcessedFix = nil
+                    for point in buffered { handleFix(point, now: now) }
+                    return
+                }
+            }
+        }
         lastProcessedFix = fix.timestamp
         let direct = RideSpeed.direct(speed: fix.speed, speedAccuracy: fix.speedAccuracy, horizontalAccuracy: fix.horizontalAccuracy)
         let estimatedLean: Double?
@@ -431,7 +497,7 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
         if fix.horizontalAccuracy <= 35 {
             let gap = lastDistanceFix.map { fix.timestamp.timeIntervalSince($0) }
             lastDistanceFix = fix.timestamp
-            if gap.map({ $0 > 15 }) ?? true { altitudeAnchor = nil; anchor = nil }
+            if gap.map({ $0 > 15 }) ?? true { altitudeAnchor = nil; anchor = nil; routeBreak = true }
             if (0...15).contains(fix.verticalAccuracy), fix.altitude.isFinite {
                 if let previous = altitudeAnchor {
                     let change = fix.altitude - previous
@@ -445,12 +511,19 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
                 switch MotoMath.distanceDecision(observationGap: gap, anchorAge: fix.timestamp.timeIntervalSince(old.timestamp),
                                                  step: step, previousAccuracy: old.horizontalAccuracy,
                                                  accuracy: fix.horizontalAccuracy, speed: fix.speed) {
-                case .reset: anchor = fix
+                case .reset: anchor = fix; routeBreak = true
                 case .hold: break
-                case .add: distance += step; anchor = fix
+                case .add:
+                    if routeBreak { routePoint(old, speed: nil) }
+                    distance += step; anchor = fix
+                    routePoint(fix, speed: direct?.kmh)
                 }
-            } else { anchor = fix }
-        } else { anchor = nil; lastDistanceFix = nil; altitudeAnchor = nil }
+            } else { anchor = fix; routeBreak = true }
+        } else { anchor = nil; lastDistanceFix = nil; altitudeAnchor = nil; routeBreak = true }
+        if automaticRide && MotoMath.fresh(fix.timestamp, now: now, limit: 3),
+           autoGate.observe(time: fix.timestamp, kmh: trusted, automaticRide: true) == .finish {
+            if let trip = finishTrip() { onAutoFinished?(trip) }
+        }
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {

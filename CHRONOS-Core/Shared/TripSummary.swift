@@ -9,6 +9,8 @@ struct TripSummary: Codable, Identifiable, Equatable {
     var ascent: Double? = nil
     var telemetry: RideTelemetry? = nil
     var wallDuration: Double? = nil
+    var automatic: Bool? = nil
+    var routeCount: Int? = nil
     var averageSpeed: Double? {
         if let telemetry { return telemetry.averageSpeed }
         return duration > 0 ? distance / duration * 3.6 : nil

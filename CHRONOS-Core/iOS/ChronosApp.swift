@@ -5,177 +5,260 @@ import UniformTypeIdentifiers
 @main
 struct ChronosApp: App {
     @StateObject private var link = PhoneLink()
-    @State private var showAtlasImporter = false
-    @State private var confirmMapRemoval = false
-    @State private var importError: String?
-    @State private var deleteTarget: TripSummary?
-    @State private var confirmDelete = false
-    @State private var confirmClear = false
-    init() {
-        ChronosPhoneShortcuts.updateAppShortcutParameters()
-    }
-
-    private let amber = Color(red: 0.98, green: 0.68, blue: 0.24)
+    @StateObject private var garage = GarageStore()
+    @AppStorage("orvex.phone.theme") private var theme = "pulse"
+    init() { ChronosPhoneShortcuts.updateAppShortcutParameters() }
 
     var body: some Scene {
         WindowGroup {
-            NavigationStack {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 18) {
-                        HStack(spacing: 15) {
-                            Image(systemName: "applewatch").font(.system(size: 34)).foregroundStyle(amber)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("CHRONOS").font(.title2.bold())
-                                Text(link.status).font(.subheadline).foregroundStyle(link.reachable ? Color.green : Color.secondary)
-                            }
-                            Spacer()
-                        }
-                        .padding()
-                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 18))
-                        AtlasTransferPanel(link: link, sender: link.atlasSender,
-                            importError: importError, onImport: { showAtlasImporter = true; importError = nil },
-                            onRemove: { confirmMapRemoval = true })
-                        VStack(alignment: .leading, spacing: 8) {
-                            Label("Kilometraje acumulado", systemImage: "gauge.with.dots.needle.67percent").font(.headline)
-                            Text(metric(link.totalDistance / 1000, decimals: 2) + " km")
-                                .font(.system(size: 42, weight: .heavy, design: .rounded))
-                                .monospacedDigit().foregroundStyle(amber)
-                            HStack {
-                                Label("\(link.totalTrips) viajes", systemImage: "road.lanes")
-                                Spacer()
-                                Text(clockDuration(link.totalTime)).monospacedDigit()
-                            }.font(.caption).foregroundStyle(.secondary)
-                            Text("Incluye los viajes registrados desde esta versión y los conservados anteriormente. Borrar la bitácora no reduce este total.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }.padding().frame(maxWidth: .infinity, alignment: .leading)
-                            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
-                        HStack {
-                            Text("Bitácora de viajes").font(.headline)
-                            Spacer()
-                            if !link.trips.isEmpty {
-                                Button("Borrar todo", role: .destructive) { confirmClear = true }
-                                    .font(.caption)
-                            }
-                        }
-                        if link.trips.isEmpty {
-                            Text("Finaliza una sesión en el reloj para sincronizar sus métricas.")
-                                .font(.subheadline).foregroundStyle(.secondary)
-                        } else {
-                            ForEach(link.trips) { trip in
-                                VStack(alignment: .leading, spacing: 10) {
-                                    HStack {
-                                        Text(trip.date.formatted(date: .abbreviated, time: .shortened))
-                                            .font(.caption).foregroundStyle(.secondary)
-                                        Spacer()
-                                        Button(role: .destructive) { deleteTarget = trip; confirmDelete = true } label: {
-                                            Image(systemName: "trash").font(.subheadline)
-                                        }.buttonStyle(.plain).foregroundStyle(.red).accessibilityLabel("Borrar viaje")
-                                    }
-                                    Text(metric(trip.distance / 1000, decimals: 2) + " km")
-                                        .font(.system(size: 30, weight: .semibold, design: .rounded))
-                                        .monospacedDigit().foregroundStyle(amber)
-                                    HStack {
-                                        VStack(alignment: .leading) {
-                                            Text("TIEMPO TOTAL").font(.caption2).foregroundStyle(.secondary)
-                                            Text(clockDuration(trip.wallDuration ?? trip.duration)).monospacedDigit()
-                                        }
-                                        Spacer()
-                                        VStack(alignment: .leading) {
-                                            Text("MÁXIMA GPS").font(.caption2).foregroundStyle(.secondary)
-                                            Text(metric(trip.maxSpeed) + " km/h").monospacedDigit()
-                                        }
-                                        Spacer()
-                                        VStack(alignment: .leading) {
-                                            Text("MEDIA GPS").font(.caption2).foregroundStyle(.secondary)
-                                            Text(metric(trip.averageSpeed, decimals: 1) + " km/h").monospacedDigit()
-                                        }
-                                    }.font(.subheadline)
-                                    if let ascent = trip.ascent { Text("Ascenso GPS estimado: " + metric(ascent) + " m").font(.caption).foregroundStyle(.secondary) }
-                                    HStack {
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            Text("INCLINACIÓN MEDIA EST.").font(.caption2).foregroundStyle(.secondary)
-                                            Text(metric(trip.averageLean, decimals: 1) + "°").font(.title3.bold()).monospacedDigit()
-                                        }
-                                        Spacer()
-                                        VStack(alignment: .trailing, spacing: 3) {
-                                            Text("INCL. MÁXIMA EST.").font(.caption2).foregroundStyle(.secondary)
-                                            Text(metric(trip.maxLean, decimals: 1) + "°").font(.title3.bold()).monospacedDigit()
-                                        }
-                                    }
-                                    HStack {
-                                        if let coverage = trip.speedCoverage {
-                                            VStack(alignment: .trailing, spacing: 3) {
-                                                Text("COBERTURA GPS").font(.caption2).foregroundStyle(.secondary)
-                                                Text(metric(coverage * 100) + " %").font(.title3.bold()).monospacedDigit()
-                                            }
-                                        }
-                                    }
-                                    if trip.averageLean == nil {
-                                        Text("Sin giros fiables para calcular la media.").font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    if let stats = trip.telemetry {
-                                        Text("Velocidad medida: " + clockDuration(stats.speedSeconds) + " · Inclinación estimada: " + clockDuration(stats.leanSeconds))
-                                            .font(.caption).foregroundStyle(.secondary)
-                                        if let coverage = trip.speedCoverage, coverage < 0.8 {
-                                            Text("Registro parcial: los intervalos sin señal no se estimaron.").font(.caption).foregroundStyle(.orange)
-                                        }
-                                    } else {
-                                        Text("Recorrido histórico sin indicador de cobertura.").font(.caption).foregroundStyle(.secondary)
-                                    }
-                                }
-                                .padding()
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
-                            }
-                        }
-                        Divider()
-                        Text("Siri y atajos").font(.headline)
-                        ShortcutsLink()
-                        Button("Actualizar registro de atajos") {
-                            ChronosPhoneShortcuts.updateAppShortcutParameters()
-                        }.font(.caption)
-                        Text("Los módulos Moto y Explorer se ejecutan en el reloj. Usa Atajos del Watch para abrirlos.")
-                            .font(.caption).foregroundStyle(.secondary)
-                        Divider()
-                        Text("Conectividad").font(.headline)
-                        Text(link.syncStatus).font(.caption).foregroundStyle(.secondary)
-                        Button("Sincronizar borrados") { link.syncDeletions() }.font(.caption)
-                        if link.log.isEmpty {
-                            Text("Pulsa Ping iPhone desde la bitácora del reloj.").font(.subheadline).foregroundStyle(.secondary)
-                        } else {
-                            ForEach(Array(link.log.enumerated()), id: \.offset) { entry in
-                                Text(entry.element).font(.system(.caption, design: .monospaced))
-                            }
-                        }
-                    }
-                    .padding()
-                }
-                .navigationTitle("CHRONOS")
-                .fileImporter(isPresented: $showAtlasImporter, allowedContentTypes: [UTType(filenameExtension: "atlas") ?? .data]) { result in
-                    switch result {
-                    case .success(let url): link.importAtlas(url)
-                    case .failure(let error): importError = error.localizedDescription
-                    }
-                }
-                .onAppear { link.syncDeletions() }
-                .alert("¿Eliminar mapa del iPhone?", isPresented: $confirmMapRemoval) {
-                    Button("Eliminar", role: .destructive) { link.removeLocalAtlas() }
-                    Button("Cancelar", role: .cancel) {}
-                } message: { Text("Libera espacio del iPhone sin borrar el mapa ya instalado en el reloj ni tus viajes. Si necesitas enviarlo de nuevo, tendrás que importarlo otra vez.") }
-                .alert("¿Borrar este viaje?", isPresented: $confirmDelete) {
-                    Button("Borrar", role: .destructive) {
-                        if let deleteTarget { link.deleteTrip(deleteTarget.id) }
-                        deleteTarget = nil
-                    }
-                    Button("Cancelar", role: .cancel) { deleteTarget = nil }
-                } message: { Text("Se eliminará también del reloj al sincronizar.") }
-                .alert("¿Vaciar bitácora?", isPresented: $confirmClear) {
-                    Button("Borrar viajes", role: .destructive) { link.deleteAllTrips() }
-                    Button("Cancelar", role: .cancel) {}
-                } message: { Text("Borra los viajes guardados aquí y sus copias sincronizadas. No afecta un viaje activo ni el kilometraje acumulado.") }
-            }
-            .preferredColorScheme(.dark)
+            OrvexPhone(link: link, garage: garage, theme: $theme)
+                .preferredColorScheme(.dark)
         }
+    }
+}
+
+private struct OrvexPhone: View {
+    @ObservedObject var link: PhoneLink
+    @ObservedObject var garage: GarageStore
+    @Binding var theme: String
+    @State private var tab = 0
+    @State private var importer = false
+    @State private var removeMap = false
+    @State private var importError: String?
+    @State private var deleteTarget: TripSummary?
+    @State private var clearTrips = false
+    @State private var selected: TripSummary?
+    @State private var showSettings = false
+    @State private var period = 7
+
+    private var accent: Color {
+        switch theme {
+        case "cyan": return Color(red: 0.12, green: 0.91, blue: 0.93)
+        case "amber": return Color(red: 1, green: 0.65, blue: 0.16)
+        case "lime": return Color(red: 0.71, green: 0.96, blue: 0.25)
+        case "red": return Color(red: 1, green: 0.40, blue: 0.36)
+        case "night": return Color(red: 1, green: 0.45, blue: 0.20)
+        default: return Color(red: 0.77, green: 0.42, blue: 1)
+        }
+    }
+    private var total: Double { link.totalDistance / 1000 }
+    private var filtered: [TripSummary] {
+        let cutoff = Calendar.current.date(byAdding: .day, value: -(period - 1), to: Calendar.current.startOfDay(for: Date())) ?? Date()
+        return link.trips.filter { $0.date >= cutoff }
+    }
+    private var movingKm: Double { filtered.reduce(0) { $0 + $1.distance / 1000 } }
+    private struct DayDistance: Identifiable { let day: Date; let km: Double; var id: Date { day } }
+    private var labels: [DayDistance] {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: Date())
+        let grouped = Dictionary(grouping: filtered) { cal.startOfDay(for: $0.date) }
+        return (0..<period).reversed().compactMap { offset in
+            guard let day = cal.date(byAdding: .day, value: -offset, to: today) else { return nil }
+            return DayDistance(day: day, km: (grouped[day] ?? []).reduce(0) { $0 + $1.distance / 1000 })
+        }
+    }
+    var body: some View {
+        TabView(selection: $tab) {
+            NavigationStack { page { dashboard } }
+                .tabItem { Label("Inicio", systemImage: "gauge.with.dots.needle.67percent") }.tag(0)
+            NavigationStack { page { history } }
+                .tabItem { Label("Viajes", systemImage: "road.lanes") }.tag(1)
+            NavigationStack { page { maps } }
+                .tabItem { Label("Atlas", systemImage: "map") }.tag(2)
+            NavigationStack { page { GaragePanel(store: garage, total: total, accent: accent) } }
+                .tabItem { Label("Moto", systemImage: "wrench.and.screwdriver") }.tag(3)
+        }
+        .tint(accent)
+        .sheet(isPresented: $showSettings) { settings }
+        .sheet(item: $selected) { trip in
+            NavigationStack { RouteReport(trip: trip, link: link, accent: accent) }
+        }
+        .fileImporter(isPresented: $importer, allowedContentTypes: [UTType(filenameExtension: "atlas") ?? .data]) { result in
+            switch result {
+            case .success(let url): link.importAtlas(url)
+            case .failure(let error): importError = error.localizedDescription
+            }
+        }
+        .onAppear { link.syncDeletions() }
+        .alert("¿Eliminar mapa del iPhone?", isPresented: $removeMap) {
+            Button("Eliminar", role: .destructive) { link.removeLocalAtlas() }
+            Button("Cancelar", role: .cancel) {}
+        } message: { Text("El mapa del reloj y los viajes se conservan.") }
+        .alert("¿Borrar viaje?", isPresented: Binding(get: { deleteTarget != nil }, set: { if !$0 { deleteTarget = nil } })) {
+            Button("Eliminar", role: .destructive) { if let trip = deleteTarget { link.deleteTrip(trip.id) }; deleteTarget = nil }
+            Button("Cancelar", role: .cancel) { deleteTarget = nil }
+        } message: { Text("Elimina el recorrido de ambos dispositivos. El odómetro acumulado no cambia.") }
+        .alert("¿Vaciar bitácora?", isPresented: $clearTrips) {
+            Button("Eliminar", role: .destructive) { link.deleteAllTrips() }
+            Button("Cancelar", role: .cancel) {}
+        } message: { Text("Los kilómetros acumulados se conservan.") }
+    }
+
+    private func page<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 16) { content() }
+                .padding(16)
+        }
+        .background(Color(red: 0.035, green: 0.05, blue: 0.075))
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                HStack(spacing: 7) {
+                    Image(systemName: "location.north.circle").foregroundStyle(accent)
+                    Text("ORVEX").font(.system(size: 20, weight: .heavy, design: .rounded)).tracking(2)
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { showSettings = true } label: { Image(systemName: "gearshape").font(.title3) }
+                    .accessibilityLabel("Configuración")
+            }
+        }
+        .navigationBarTitleDisplayMode(.inline)
+    }
+    private var dashboard: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 6) {
+                Circle().fill(link.reachable ? Color.green : Color.secondary).frame(width: 7, height: 7)
+                Text(link.status).font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                Image(systemName: "applewatch").foregroundStyle(accent)
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Text(garage.vehicle).font(.headline)
+                Text(garage.odometer(total).map { metric($0, decimals: 1) } ?? metric(total, decimals: 1))
+                    .font(.system(size: 49, weight: .heavy, design: .rounded)).monospacedDigit()
+                    .foregroundStyle(accent).minimumScaleFactor(0.6).lineLimit(1)
+                Text(garage.odometer(total) == nil ? "km registrados" : "km · odómetro estimado").font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Label("\(link.totalTrips) viajes", systemImage: "road.lanes")
+                    Spacer()
+                    Text(clockDuration(link.totalTime)).monospacedDigit()
+                }.font(.subheadline)
+            }.orvCard()
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("Distancia").font(.headline)
+                    Spacer()
+                    Picker("Período", selection: $period) {
+                        Text("7 días").tag(7); Text("30 días").tag(30)
+                    }.pickerStyle(.segmented).frame(width: 155)
+                }
+                Text(metric(movingKm, decimals: 1) + " km").font(.system(size: 30, weight: .bold, design: .rounded)).foregroundStyle(accent)
+                let days = labels
+                let maximum = max(1, days.map(\.km).max() ?? 1)
+                HStack(alignment: .bottom, spacing: period == 7 ? 8 : 2) {
+                    ForEach(days) { day in
+                        VStack(spacing: 4) {
+                            RoundedRectangle(cornerRadius: 4)
+                                .fill(day.km > 0 ? accent : Color.white.opacity(0.06))
+                                .frame(height: max(3, CGFloat(day.km / maximum) * 84))
+                            if period == 7 { Text(day.day.formatted(.dateTime.weekday(.abbreviated))).font(.system(size: 10)).foregroundStyle(.secondary) }
+                        }.frame(maxWidth: .infinity)
+                            .accessibilityLabel(day.day.formatted(date: .abbreviated, time: .omitted) + " " + metric(day.km, decimals: 1) + " km")
+                    }
+                }.frame(height: 105, alignment: .bottom)
+            }.orvCard()
+            HStack(spacing: 12) {
+                stat("Viajes", "\(filtered.count)", "road.lanes")
+                stat("Máxima GPS", metric(filtered.compactMap(\.maxSpeed).max()) + " km/h", "speedometer")
+            }
+            if let service = garage.services.min(by: { garage.remaining($0, total: total) < garage.remaining($1, total: total) }) {
+                Button { tab = 3 } label: {
+                    HStack {
+                        Image(systemName: "wrench.and.screwdriver").foregroundStyle(accent).font(.title2)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(service.name).font(.headline)
+                            Text(garage.remaining(service, total: total) <= 0 ? "Vencido" : "En " + metric(garage.remaining(service, total: total)) + " km").font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").foregroundStyle(.secondary)
+                    }.orvCard()
+                }.buttonStyle(.plain)
+            }
+            if let first = link.trips.first {
+                Text("Último viaje").font(.headline)
+                tripCard(first)
+            }
+        }
+    }
+    private func stat(_ title: String, _ value: String, _ icon: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(title, systemImage: icon).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.system(size: 24, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.6)
+        }.orvCard()
+    }
+    private var history: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Recorridos").font(.largeTitle.bold())
+                Spacer()
+                if !link.trips.isEmpty { Button("Borrar", role: .destructive) { clearTrips = true }.font(.caption) }
+            }
+            if link.trips.isEmpty { ContentUnavailableView("Sin viajes", systemImage: "road.lanes") }
+            ForEach(link.trips) { trip in tripCard(trip) }
+        }
+    }
+    private func tripCard(_ trip: TripSummary) -> some View {
+        HStack {
+            Button { selected = trip } label: {
+                VStack(alignment: .leading, spacing: 7) {
+                    HStack {
+                        Text(trip.date.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                        if trip.automatic == true { Text("AUTO").font(.caption2.bold()).foregroundStyle(accent) }
+                    }
+                    Text(metric(trip.distance / 1000, decimals: 2) + " km")
+                        .font(.system(size: 31, weight: .bold, design: .rounded)).foregroundStyle(accent)
+                    HStack {
+                        Text(clockDuration(trip.wallDuration ?? trip.duration))
+                        Text(metric(trip.averageSpeed, decimals: 1) + " km/h")
+                        if (trip.routeCount ?? 0) > 0 { Image(systemName: "map") }
+                    }.font(.caption).foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            Button(role: .destructive) { deleteTarget = trip } label: {
+                Image(systemName: "trash").foregroundStyle(.secondary).frame(width: 44, height: 44)
+            }.buttonStyle(.plain).accessibilityLabel("Borrar viaje")
+        }.orvCard()
+    }
+    private var maps: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("Atlas").font(.largeTitle.bold())
+            AtlasTransferPanel(link: link, sender: link.atlasSender, importError: importError,
+                onImport: { importer = true; importError = nil }, onRemove: { removeMap = true })
+            Text("Recorridos").font(.headline)
+            if link.trips.filter({ ($0.routeCount ?? 0) > 0 }).isEmpty {
+                ContentUnavailableView("Sin rutas registradas", systemImage: "map")
+            }
+            ForEach(link.trips.filter { ($0.routeCount ?? 0) > 0 }) { trip in tripCard(trip) }
+        }
+    }
+    private var settings: some View {
+        NavigationStack {
+            Form {
+                Section("Apariencia") {
+                    Picker("Tema", selection: $theme) {
+                        Text("Pulse").tag("pulse"); Text("Cian").tag("cyan"); Text("Ámbar").tag("amber")
+                        Text("Lima").tag("lime"); Text("Coral").tag("red"); Text("Noche").tag("night")
+                    }
+                }
+                Section("Conectividad") {
+                    Text(link.syncStatus)
+                    Button("Sincronizar borrados") { link.syncDeletions() }
+                }
+                Section("Atajos") {
+                    ShortcutsLink()
+                    Button("Actualizar registro") { ChronosPhoneShortcuts.updateAppShortcutParameters() }
+                }
+            }.navigationTitle("Configuración")
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Listo") { showSettings = false } } }
+        }
+    }
+}
+
+extension View {
+    func orvCard() -> some View {
+        self.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(red: 0.075, green: 0.10, blue: 0.14), in: RoundedRectangle(cornerRadius: 20))
+            .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(.white.opacity(0.07), lineWidth: 1))
     }
 }
 
