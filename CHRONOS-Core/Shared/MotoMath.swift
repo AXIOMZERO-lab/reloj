@@ -133,7 +133,7 @@ enum MotoMath {
                 let deltas=zip(recent.dropFirst(),recent).map { MotoMath.signedAngle($0.0.course-$0.1.course) }
                 if dt >= 1.5, dt <= 3.5, abs(change) >= max(5,uncertainty*1.5),
                    abs(change/dt) <= 45, abs(sample.speed-first.speed)/dt <= 2,
-                   deltas.allSatisfy({ abs($0) < 2 || $0*change > 0 }) {
+                   deltas.allSatisfy({ abs($0) < 2 || $0*change > 0 }), let lastDelta = deltas.last, abs(lastDelta) >= 2, lastDelta*change > 0 {
                     let angle=atan(sample.speed*change/dt * .pi/180 / MotoMath.gravity)*180 / .pi
                     if abs(angle) <= 60 { shortEstimate=angle }
                 }
