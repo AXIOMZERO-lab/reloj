@@ -20,6 +20,7 @@ struct AtlasRoad: Sendable {
 }
 
 enum AtlasStore {
+    private static let storageLock = NSLock()
     static let tile = 4096
     static let filename = "Colombia.atlas"
     static var file: URL {
@@ -56,12 +57,38 @@ enum AtlasStore {
         guard sqlite3_prepare_v2(db, "SELECT tx,ty,kind,x1,y1,x2,y2 FROM roads LIMIT 1", -1, &roads, nil) == SQLITE_OK,
               sqlite3_step(roads) == SQLITE_ROW else { throw Failure.invalid }
     }
+    static func cleanInterruptedImports() {
+        storageLock.lock()
+        defer { storageLock.unlock() }
+        cleanStagingLocked()
+    }
+
+    private static func cleanStagingLocked() {
+        let dir = file.deletingLastPathComponent()
+        let fm = FileManager.default
+        guard let urls = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return }
+        for url in urls where UUID(uuidString: url.lastPathComponent) != nil ||
+            url.lastPathComponent.hasPrefix(".atlas-import-") {
+            try? fm.removeItem(at: url)
+        }
+    }
+
+    static func remove() throws {
+        storageLock.lock()
+        defer { storageLock.unlock() }
+        cleanStagingLocked()
+        if installed { try FileManager.default.removeItem(at: file) }
+    }
+
     static func install(_ source: URL) throws {
+        storageLock.lock()
+        defer { storageLock.unlock() }
+        cleanStagingLocked()
         try validate(source)
         let fm = FileManager.default
         let dir = file.deletingLastPathComponent()
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        let staging = dir.appendingPathComponent(UUID().uuidString)
+        let staging = dir.appendingPathComponent(".atlas-import-" + UUID().uuidString)
         defer { try? fm.removeItem(at: staging) }
         try fm.copyItem(at: source, to: staging)
         try validate(staging)
@@ -83,6 +110,7 @@ enum AtlasStore {
         for (i, v) in bounds.enumerated() { sqlite3_bind_int(stmt, Int32(i+1), Int32(v)) }
         var result = [AtlasRoad]()
         while true {
+            if Task.isCancelled { throw CancellationError() }
             let code = sqlite3_step(stmt)
             if code == SQLITE_DONE { return result }
             guard code == SQLITE_ROW else { throw Failure.invalid }

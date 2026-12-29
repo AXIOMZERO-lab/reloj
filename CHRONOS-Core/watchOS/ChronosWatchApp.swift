@@ -144,6 +144,16 @@ struct LogPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Label("Kilometraje total", systemImage: "gauge").font(.caption2).foregroundStyle(appearance.muted)
+                    Text(metric(link.totalDistance / 1000, decimals: 2) + " km")
+                        .font(.system(size: CGFloat(27 * appearance.scale), weight: .heavy, design: .rounded))
+                        .monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
+                        .foregroundStyle(appearance.accent)
+                    Text("\(link.totalTrips) viajes · " + clockDuration(link.totalTime))
+                        .font(.caption2).foregroundStyle(appearance.muted).lineLimit(1).minimumScaleFactor(0.65)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(8).background(appearance.surface, in: RoundedRectangle(cornerRadius: 12))
                 if gps.recording {
                     Text(gps.sessionPaused ? "Sesión pausada" : "Sesión activa").font(.caption).foregroundStyle(appearance.accent)
                     Text(clockDuration(gps.elapsed)).font(.system(.title3, design: .monospaced))
@@ -216,7 +226,7 @@ struct LogPage: View {
         .alert("¿Vaciar bitácora?", isPresented: $confirmClear) {
             Button("Borrar viajes", role: .destructive) { link.deleteAllTrips() }
             Button("Cancelar", role: .cancel) {}
-        } message: { Text("Borra todos los viajes guardados aquí y sus copias sincronizadas. No afecta un viaje activo.") }
+        } message: { Text("Borra todos los viajes guardados aquí y sus copias sincronizadas. No afecta un viaje activo ni el kilometraje acumulado.") }
     }
 }
 

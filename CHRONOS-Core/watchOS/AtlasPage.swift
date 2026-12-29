@@ -12,6 +12,7 @@ struct AtlasPage: View {
     @State private var message = "Esperando GPS"
     @State private var dragOrigin: AtlasPoint?
     @State private var loading = false
+    @State private var confirmMapRemoval = false
     private var radius: Double { AtlasPoint.world / pow(2, Double(zoom)) * 0.65 }
     private var location: AtlasPoint? {
         guard let p = gps.position, gps.goodSignal else { return nil }
@@ -73,7 +74,14 @@ struct AtlasPage: View {
                     Button { zoom = min(17, zoom+1) } label: { Image(systemName: "plus.magnifyingglass") }.disabled(zoom == 17)
                 }.buttonStyle(.bordered).controlSize(.mini)
                 Text(loading ? "Cargando mapa…" : message).font(.system(size: 10)).lineLimit(1).minimumScaleFactor(0.7)
-                Text("© OpenStreetMap contributors").font(.system(size: 8)).foregroundStyle(appearance.muted)
+                HStack(spacing: 3) {
+                    Text("© OpenStreetMap contributors").font(.system(size: 8)).foregroundStyle(appearance.muted)
+                    Spacer(minLength: 1)
+                    Button { confirmMapRemoval = true } label: {
+                        Image(systemName: "trash").font(.system(size: 11))
+                    }.buttonStyle(.plain).foregroundStyle(appearance.muted)
+                        .disabled(link.atlasBusy).accessibilityLabel("Eliminar mapa del reloj")
+                }
             } else {
                 Image(systemName: "map").font(.largeTitle).foregroundStyle(appearance.secondaryAccent)
                 Text("Mapa sin descargar").font(.headline)
@@ -81,15 +89,19 @@ struct AtlasPage: View {
                 Text(link.atlasStatus).font(.caption2).foregroundStyle(appearance.muted)
             }
         }
+        .alert("¿Eliminar mapa?", isPresented: $confirmMapRemoval) {
+            Button("Eliminar", role: .destructive) { link.removeLocalAtlas() }
+            Button("Cancelar", role: .cancel) {}
+        } message: { Text("Libera " + AtlasStore.size + " del reloj. Los viajes no se borran.") }
         .onAppear { if let location { center = location } }
         .onChange(of: location) { _, value in if follow, let value { center = value } }
         .task(id: requestKey) {
-            guard AtlasStore.installed else { return }
+            guard AtlasStore.installed else { roads = []; loading = false; return }
             loading = true
             let c = center, r = radius * 2, k = zoom <= 11 ? 2 : zoom <= 13 ? 3 : 5
             let work = Task.detached(priority: .utility) { try AtlasStore.roads(center: c, radius: r, kind: k) }
             do {
-                let result = try await work.value
+                let result = try await withTaskCancellationHandler(operation: { try await work.value }, onCancel: { work.cancel() })
                 guard !Task.isCancelled else { return }
                 roads = result
                 message = result.isEmpty ? "Sin vías en esta zona" : result.count >= 9001 ? "Acerca para ver más vías" : "Offline · GPS " + (gps.goodSignal ? "listo" : "sin señal")

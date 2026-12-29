@@ -115,6 +115,12 @@ import Foundation
                         "chronos-module://user@moto", "chronos-module://moto#start"] {
             check(ShortcutCommand.fromWidgetURL(URL(string: invalid)!) == nil, "reject invalid widget route")
         }
-        print("Telemetry, deletion, shortcut and widget routing tests passed")
+        let initialTotals = RideTotals.from([trip, trip])
+        check(initialTotals.count == 1 && near(initialTotals.meters, trip.distance), "odometer migration deduplicates trips")
+        let history = RideHistory(trips: [], totals: initialTotals)
+        let encodedHistory = try! JSONEncoder().encode(history)
+        let decodedHistory = try! JSONDecoder().decode(RideHistory.self, from: encodedHistory)
+        check(decodedHistory.trips.isEmpty && decodedHistory.totals == initialTotals, "odometer survives deletion and reload")
+        print("Telemetry, deletion, odometer, shortcut and widget routing tests passed")
     }
 }

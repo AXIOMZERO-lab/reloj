@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 struct ChronosApp: App {
     @StateObject private var link = PhoneLink()
     @State private var showAtlasImporter = false
+    @State private var confirmMapRemoval = false
     @State private var importError: String?
     @State private var deleteTarget: TripSummary?
     @State private var confirmDelete = false
@@ -41,8 +42,26 @@ struct ChronosApp: App {
                             Button("Enviar mapa al Apple Watch") { link.sendAtlas() }
                                 .buttonStyle(.borderedProminent).tint(amber)
                                 .disabled(!AtlasStore.installed || link.atlasBusy)
+                            if AtlasStore.installed {
+                                Button("Eliminar copia del iPhone", role: .destructive) { confirmMapRemoval = true }
+                                    .font(.caption).disabled(link.atlasBusy)
+                            }
                             if link.atlasBusy { ProgressView() }
                             Text("La transferencia puede tardar. Una vez instalado, el reloj puede consultar las vías sin datos móviles.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }.padding().frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label("Kilometraje acumulado", systemImage: "gauge.with.dots.needle.67percent").font(.headline)
+                            Text(metric(link.totalDistance / 1000, decimals: 2) + " km")
+                                .font(.system(size: 42, weight: .heavy, design: .rounded))
+                                .monospacedDigit().foregroundStyle(amber)
+                            HStack {
+                                Label("\(link.totalTrips) viajes", systemImage: "road.lanes")
+                                Spacer()
+                                Text(clockDuration(link.totalTime)).monospacedDigit()
+                            }.font(.caption).foregroundStyle(.secondary)
+                            Text("Incluye los viajes registrados desde esta versión y los conservados anteriormente. Borrar la bitácora no reduce este total.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }.padding().frame(maxWidth: .infinity, alignment: .leading)
                             .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
@@ -155,6 +174,10 @@ struct ChronosApp: App {
                     }
                 }
                 .onAppear { link.syncDeletions() }
+                .alert("¿Eliminar mapa del iPhone?", isPresented: $confirmMapRemoval) {
+                    Button("Eliminar", role: .destructive) { link.removeLocalAtlas() }
+                    Button("Cancelar", role: .cancel) {}
+                } message: { Text("Libera espacio del iPhone sin borrar el mapa ya instalado en el reloj ni tus viajes. Si necesitas enviarlo de nuevo, tendrás que importarlo otra vez.") }
                 .alert("¿Borrar este viaje?", isPresented: $confirmDelete) {
                     Button("Borrar", role: .destructive) {
                         if let deleteTarget { link.deleteTrip(deleteTarget.id) }
@@ -165,7 +188,7 @@ struct ChronosApp: App {
                 .alert("¿Vaciar bitácora?", isPresented: $confirmClear) {
                     Button("Borrar viajes", role: .destructive) { link.deleteAllTrips() }
                     Button("Cancelar", role: .cancel) {}
-                } message: { Text("Borra los viajes guardados aquí y sus copias sincronizadas. No afecta un viaje activo.") }
+                } message: { Text("Borra los viajes guardados aquí y sus copias sincronizadas. No afecta un viaje activo ni el kilometraje acumulado.") }
             }
             .preferredColorScheme(.dark)
         }

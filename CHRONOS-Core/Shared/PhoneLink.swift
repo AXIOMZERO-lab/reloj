@@ -12,7 +12,14 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     @Published private(set) var atlasStatus = AtlasStore.installed ? "Mapa local disponible" : "Sin mapa local"
     @Published private(set) var atlasRevision = 0
     @Published private(set) var atlasBusy = false
+    @Published private(set) var totals = RideTotals()
+    @Published private(set) var watchTotals: RideTotals?
+    var totalDistance: Double { max(totals.meters, watchTotals?.meters ?? 0) }
+    var totalTrips: Int { max(totals.count, watchTotals?.count ?? 0) }
+    var totalTime: Double { max(totals.seconds, watchTotals?.seconds ?? 0) }
+    private let historyKey = "chronos.history.v2"
     private let tripsKey = "chronos.trips.v1"
+    private let watchTotalsKey = "chronos.totals.watch.v1"
     private let ackKey = "chronos.trips.ack.v1"
     private var acknowledged = Set(UserDefaults.standard.stringArray(forKey: "chronos.trips.ack.v1") ?? [])
     private var deletion = TripDeletion(
@@ -22,10 +29,22 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
 
     override init() {
         super.init()
-        if let data = UserDefaults.standard.data(forKey: tripsKey), let saved = try? JSONDecoder().decode([TripSummary].self, from: data) {
+        AtlasStore.cleanInterruptedImports()
+        let defaults = UserDefaults.standard
+        if let data = defaults.data(forKey: historyKey), let history = try? JSONDecoder().decode(RideHistory.self, from: data) {
+            trips = history.trips.filter { deletion.permits($0.id) }
+            totals = history.totals
+            if trips.count != history.trips.count { persistTrips() }
+        } else if let data = defaults.data(forKey: tripsKey), let saved = try? JSONDecoder().decode([TripSummary].self, from: data) {
             trips = saved.filter { deletion.permits($0.id) }
-            if trips.count != saved.count { persistTrips() }
+            totals = RideTotals.from(trips)
+            persistTrips()
         }
+        #if os(iOS)
+        if let data = defaults.data(forKey: watchTotalsKey) {
+            watchTotals = try? JSONDecoder().decode(RideTotals.self, from: data)
+        }
+        #endif
         guard let session else {
             status = "WatchConnectivity no disponible"
             return
@@ -63,12 +82,17 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         guard deletion.permits(trip.id), !trips.contains(where: { $0.id == trip.id }) else { return }
         trips.insert(trip, at: 0)
         trips.sort { $0.date > $1.date }
+        totals.add(trip)
         persistTrips()
+        #if os(watchOS)
+        publishOdometer()
+        #endif
     }
 
     private func persistTrips() {
-        if let data = try? JSONEncoder().encode(trips) {
-            UserDefaults.standard.set(data, forKey: tripsKey)
+        if let data = try? JSONEncoder().encode(RideHistory(trips: trips, totals: totals)) {
+            UserDefaults.standard.set(data, forKey: historyKey)
+            UserDefaults.standard.removeObject(forKey: tripsKey)
         }
     }
 
@@ -76,6 +100,9 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         UserDefaults.standard.set(Array(deletion.deleted), forKey: "chronos.trips.deleted.v1")
         UserDefaults.standard.set(Array(deletion.pending), forKey: "chronos.trips.deletePending.v1")
         trips.removeAll { !deletion.permits($0.id) }
+        // Acknowledgements for deleted trips are redundant with durable tombstones.
+        acknowledged.subtract(deletion.deleted)
+        UserDefaults.standard.set(Array(acknowledged), forKey: ackKey)
         persistTrips()
     }
 
@@ -95,7 +122,15 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     #if os(watchOS)
+    private func publishOdometer() {
+        guard let session, session.activationState == .activated,
+              let data = try? JSONEncoder().encode(totals) else { return }
+        if session.applicationContext["rideTotals"] as? Data != data {
+            try? session.updateApplicationContext(["rideTotals": data])
+        }
+    }
     func syncTrips() {
+        publishOdometer()
         syncDeletions()
         guard !trips.isEmpty else { syncStatus = "Sin sesiones"; return }
         guard let session, session.activationState == .activated else {
@@ -112,6 +147,20 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         syncStatus = "Envío en cola"
     }
     #endif
+
+    #if os(iOS)
+    private func receiveOdometer(_ context: [String: Any]) {
+        guard let data = context["rideTotals"] as? Data,
+              let incoming = try? JSONDecoder().decode(RideTotals.self, from: data) else { return }
+        watchTotals = incoming
+        UserDefaults.standard.set(data, forKey: watchTotalsKey)
+    }
+    #endif
+    func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
+        #if os(iOS)
+        onMain { self.receiveOdometer(applicationContext) }
+        #endif
+    }
 
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
         let kind = userInfo["kind"] as? String
@@ -176,6 +225,26 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         #endif
     }
 
+    func removeLocalAtlas() {
+        guard !atlasBusy, session?.outstandingFileTransfers.isEmpty != false else {
+            atlasStatus = "Espera a que termine la transferencia"; return
+        }
+        atlasBusy = true
+        atlasStatus = "Liberando espacio…"
+        DispatchQueue.global(qos: .utility).async {
+            do {
+                try AtlasStore.remove()
+                self.onMain {
+                    self.atlasRevision += 1
+                    self.atlasBusy = false
+                    self.atlasStatus = "Mapa local eliminado"
+                }
+            } catch {
+                self.onMain { self.atlasBusy = false; self.atlasStatus = error.localizedDescription }
+            }
+        }
+    }
+
     #if os(iOS)
     func importAtlas(_ url: URL) {
         guard !atlasBusy, session?.outstandingFileTransfers.isEmpty != false else { return }
@@ -219,6 +288,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     #else
     func session(_ session: WCSession, didReceive file: WCSessionFile) {
         guard file.metadata?["kind"] as? String == "atlas" else { return }
+        onMain { self.atlasBusy = true; self.atlasStatus = "Instalando mapa…" }
         let status: String
         var success = false
         do {
@@ -228,6 +298,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         } catch { status = "Mapa rechazado: " + error.localizedDescription }
         onMain {
             self.atlasStatus = status
+            self.atlasBusy = false
             if success { self.atlasRevision += 1 }
             if session.activationState == .activated { session.transferUserInfo(["kind":"atlasAck", "status":status]) }
         }
@@ -256,6 +327,8 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
             onMain { self.syncDeletions() }
             #if os(watchOS)
             onMain { self.syncTrips() }
+            #else
+            onMain { self.receiveOdometer(session.receivedApplicationContext) }
             #endif
         }
     }
