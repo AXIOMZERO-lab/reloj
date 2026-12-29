@@ -37,8 +37,18 @@ import Foundation
         }
         precondition(AtlasPackage.from(filename:"Colombia.satellite.mbtiles") == .satellite)
         precondition(AtlasPackage.from(filename:"Colombia.terrain.mbtiles") == .terrain)
+        if CommandLine.arguments.count > 2 {
+            let fixture=URL(fileURLWithPath:CommandLine.arguments[2])
+            try AtlasStore.validate(fixture)
+            let roads=try AtlasStore.roads(center:AtlasPoint(x:120,y:120),radius:100,kind:5,fileURL:fixture)
+            precondition(roads.count==1 && roads.first?.surface==2)
+            let features=try AtlasFeatures.read(center:AtlasPoint(x:120,y:120),radius:100,zoom:18,fileURL:fixture)
+            precondition(features.count==2 && features.first?.kind==3 && features.first?.parts.count==2)
+            precondition(AtlasFeatures.decode(Data([255,255,255,255]))==nil)
+        }
         print("Atlas compression, hashes, checkpoint and last block tests passed")
     }
 }
+
 
 

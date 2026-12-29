@@ -13,6 +13,7 @@ struct AtlasPage: View {
     @AppStorage("atlas.layer.watch") private var layer: AtlasLayer = .streets
     @State private var labels = [AtlasPlace]()
     @State private var raster = AtlasRasterResult()
+    @State private var features = [AtlasFeature]()
     @State private var guiding = false
     @State private var routeMatch: AtlasGuideMatch?
     @State private var offSamples = 0
@@ -21,6 +22,7 @@ struct AtlasPage: View {
     @State private var searchOpen = false
     @State private var layerOpen = false
     @State private var confirmPlacesRemoval = false
+    @State private var showLegend = false
     @State private var removeRaster: AtlasPackage?
     @FocusState private var crownFocused: Bool
     @State private var storage = false
@@ -52,15 +54,9 @@ struct AtlasPage: View {
                                     y: Double(size.height)/2 + (p.y-center.y)*factor)
                         }
                         AtlasRaster.paint(raster.tiles, in: ctx, point: point, factor: factor)
-                        for kind in (1...5).reversed() {
-                            var path = Path()
-                            for road in roads where road.kind == kind {
-                                path.move(to: point(road.a)); path.addLine(to: point(road.b))
-                            }
-                            let colors: [Color] = layer == .driving ? [appearance.secondaryAccent, appearance.accent, Color(white: 0.65), Color(white: 0.40), Color(white: 0.25)] : [appearance.accent, appearance.secondaryAccent, Color(white: 0.75), Color(white: 0.52), Color(white: 0.32)]
-                            let color = appearance.isNight ? appearance.accent.opacity(kind < 3 ? 0.85 : 0.35) : colors[kind-1]
-                            ctx.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: kind < 3 ? (layer == .driving ? 2.8 : 1.8) : 0.8, lineCap: .round))
-                        }
+                        let night = appearance.isNight || layer == .night
+                        if layer.raster == nil { AtlasCartography.features(features, in: ctx, point: point, night: night) }
+                        AtlasCartography.roads(roads, in: ctx, point: point, night: night, driving: layer == .driving)
                         AtlasLabelPainter.draw(labels, in: ctx, size: size, ink: appearance.ink, point: point)
                         AtlasGuidePainter.draw(link.guide, in: ctx, point: point, color: appearance.secondaryAccent)
                         if let selected {
@@ -80,7 +76,7 @@ struct AtlasPage: View {
                         }
                     }
                     .accessibilityLabel("Mapa vial local")
-                    .background(appearance.surface)
+                    .background(AtlasCartography.background(night: appearance.isNight || layer == .night))
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                     .gesture(DragGesture(minimumDistance: 5).onChanged { v in
                         if dragOrigin == nil { dragOrigin = center; follow = false }
@@ -110,13 +106,13 @@ struct AtlasPage: View {
                     .overlay(alignment: .bottom) {
                         VStack(spacing: 2) {
                             HStack(spacing: 4) {
-                                control("minus", label: "Alejar mapa", disabled: zoom <= 11) { zoom = max(11, zoom - 1); crownFocused = true }
+                                control("minus", label: "Alejar mapa", disabled: zoom <= 8) { zoom = max(8, zoom - 1); crownFocused = true }
                                 Spacer(minLength: 0)
                                 control(follow ? "location.fill" : "location", label: "Centrar en GPS") {
                                     follow = true; if let location { center = location }; crownFocused = true
                                 }
                                 Spacer(minLength: 0)
-                                control("plus", label: "Acercar mapa", disabled: zoom >= 17) { zoom = min(17, zoom + 1); crownFocused = true }
+                                control("plus", label: "Acercar mapa", disabled: zoom >= 18) { zoom = min(18, zoom + 1); crownFocused = true }
                             }
                             Text(raster.attribution.isEmpty ? "© OpenStreetMap contributors" : "© OSM · " + raster.attribution).font(.system(size: 8)).lineLimit(1).minimumScaleFactor(0.6)
                                 .foregroundStyle(appearance.ink)
@@ -141,7 +137,7 @@ struct AtlasPage: View {
                     }
                     .focusable(true)
                     .focused($crownFocused)
-                    .digitalCrownRotation($zoom, from: 11.0, through: 17.0, by: 0.5, sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true)
+                    .digitalCrownRotation($zoom, from: 8.0, through: 18.0, by: 0.5, sensitivity: .medium, isContinuous: false, isHapticFeedbackEnabled: true)
                     .onAppear { crownFocused = true }
                 }
             } else {
@@ -192,6 +188,8 @@ struct AtlasPage: View {
                         }
                         Button("Quitar ruta", role: .destructive) { guiding = false; link.clearGuide() }
                     }
+                    Button(showLegend ? "Ocultar leyenda" : "Leyenda") { showLegend.toggle() }
+                    if showLegend { AtlasMapLegend() }
                     Button("Configuración") { openSettingsAfterStorage = true; storage = false }
                         .disabled(gps.recording || (gps.speed ?? 0) > 3)
                     if AtlasStore.installed {
@@ -238,9 +236,9 @@ struct AtlasPage: View {
         .onChange(of: gps.position?.timestamp) { _, _ in updateRoute() }
         .onChange(of: gps.goodSignal) { _, good in if !good { routeMatch = nil; offSamples = 0 } }
         .onChange(of: link.guide?.id) { _, _ in guiding = false; routeMatch = nil; offSamples = 0; alerted = false }
-        .onChange(of: layer) { _, _ in raster = AtlasRasterResult() }
+        .onChange(of: layer) { _, _ in raster = AtlasRasterResult(); features = [] }
         .task(id: requestKey) {
-            guard AtlasStore.installed else { roads = []; labels = []; loading = false; return }
+            guard AtlasStore.installed else { roads = []; labels = []; features = []; loading = false; return }
             if !AtlasLayer.available.contains(layer) { layer = .streets; return }
             loading = true
             do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
@@ -252,16 +250,17 @@ struct AtlasPage: View {
                 let roads = showRoads ? try AtlasStore.roads(center: c, radius: r, kind: k) : []
                 let places = showLabels ? ((try? AtlasPlaces.labels(center: c, radius: r, zoom: z)) ?? []) : []
                 let imagery = try package.map { try AtlasRaster.read($0, center: c, radius: r, zoom: z) } ?? AtlasRasterResult()
-                return (roads, places, imagery)
+                let land = showRoads && package == nil ? try AtlasFeatures.read(center:c,radius:r,zoom:z,limit:700) : []
+                return (roads, places, imagery, land)
             }
             do {
                 let result = try await withTaskCancellationHandler(operation: { try await work.value }, onCancel: { work.cancel() })
                 guard !Task.isCancelled else { return }
-                roads = result.0; labels = result.1; raster = result.2
+                roads = result.0; labels = result.1; raster = result.2; features = result.3
                 message = package != nil && result.2.tiles.isEmpty ? "Sin imágenes en esta zona" : !showRoads ? "Mapa offline" : result.0.isEmpty ? "Sin vías en esta zona" : result.0.count >= 9001 ? "Acerca para ver más vías" : "Mapa offline"
             } catch {
                 guard !Task.isCancelled else { return }
-                roads = []; labels = []; raster = AtlasRasterResult(); message = "Error de lectura"
+                roads = []; labels = []; features = []; raster = AtlasRasterResult(); message = "Error de lectura"
             }
             loading = false
         }
@@ -293,5 +292,6 @@ struct AtlasPage: View {
         }.buttonStyle(.plain).disabled(disabled).accessibilityLabel(label)
     }
 }
+
 
 

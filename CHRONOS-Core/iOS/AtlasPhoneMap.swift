@@ -3,15 +3,18 @@ import SwiftUI
 struct AtlasPhoneMap: View {
     @ObservedObject var link: PhoneLink
     let accent: Color
+    @AppStorage("orvex.phone.theme") private var theme = "pulse"
     @AppStorage("atlas.layer.phone") private var layer: AtlasLayer = .streets
     @State private var center = AtlasPoint(latitude: 2.44, longitude: -76.61)
     @State private var zoom = 14.0
     @State private var roads = [AtlasRoad]()
     @State private var labels = [AtlasPlace]()
     @State private var raster = AtlasRasterResult()
+    @State private var features = [AtlasFeature]()
     @State private var selected: AtlasPlace?
     @State private var dragOrigin: AtlasPoint?
     @State private var search = false
+    @State private var legend = false
     @State private var loading = false
     @State private var failed = false
     private var radius: Double { AtlasPoint.world / pow(2,zoom) * 0.65 }
@@ -32,14 +35,9 @@ struct AtlasPhoneMap: View {
                                 y:Double(size.height)/2+(p.y-center.y)*factor)
                     }
                     AtlasRaster.paint(raster.tiles, in: context, point: point, factor: factor)
-                    for kind in (1...5).reversed() {
-                        var path = Path()
-                        for road in roads where road.kind == kind {
-                            path.move(to:point(road.a)); path.addLine(to:point(road.b))
-                        }
-                        let colors: [Color] = [accent,.cyan,Color(white:0.70),Color(white:0.47),Color(white:0.32)]
-                        context.stroke(path,with:.color(colors[kind-1]),style:StrokeStyle(lineWidth:kind <= 2 ? (layer == .driving ? 3 : 2) : 1,lineCap:.round))
-                    }
+                    let night = theme == "night" || layer == .night
+                    if layer.raster == nil { AtlasCartography.features(features, in: context, point: point, night: night) }
+                    AtlasCartography.roads(roads, in: context, point: point, night: night, driving: layer == .driving)
                     AtlasLabelPainter.draw(labels,in:context,size:size,ink:.white,point:point,fontSize:11)
                     AtlasGuidePainter.draw(link.guide, in: context, point: point, color: .cyan)
                     if let selected {
@@ -48,7 +46,7 @@ struct AtlasPhoneMap: View {
                         context.stroke(Path(ellipseIn:CGRect(x:p.x-9,y:p.y-9,width:18,height:18)),with:.color(.orange),lineWidth:2)
                     }
                 }
-                .background(Color(red:0.035,green:0.055,blue:0.075))
+                .background(AtlasCartography.background(night: theme == "night" || layer == .night))
                 .clipShape(RoundedRectangle(cornerRadius:16))
                 .gesture(DragGesture(minimumDistance:3).onChanged { v in
                     if dragOrigin == nil { dragOrigin = center }
@@ -59,8 +57,8 @@ struct AtlasPhoneMap: View {
                 }.onEnded { _ in dragOrigin=nil })
                 .overlay(alignment:.topTrailing) {
                     VStack(spacing:8) {
-                        button("plus","Acercar") { zoom=min(17,zoom+1) }.disabled(zoom>=17)
-                        button("minus","Alejar") { zoom=max(11,zoom-1) }.disabled(zoom<=11)
+                        button("plus","Acercar") { zoom=min(18,zoom+1) }.disabled(zoom>=18)
+                        button("minus","Alejar") { zoom=max(8,zoom-1) }.disabled(zoom<=8)
                         button("magnifyingglass","Buscar lugar") { search=true }.disabled(!AtlasStore.installed(.places))
                     }.padding(8)
                 }
@@ -69,10 +67,13 @@ struct AtlasPhoneMap: View {
                         .background(.black.opacity(0.8),in:Capsule()).padding(8)
                 }
                 .overlay(alignment:.topLeading) {
-                    Text(loading ? "Cargando…" : failed ? "Error de lectura" : layer.raster != nil && raster.tiles.isEmpty ? "Sin imágenes" : layer.showRoads && roads.isEmpty ? "Sin vías" : "●")
-                        .font(.caption2.bold()).padding(6).background(.black.opacity(0.8),in:Capsule()).padding(8)
+                    if loading || failed || (layer.raster != nil && raster.tiles.isEmpty) || (layer.showRoads && roads.isEmpty) {
+                        Text(loading ? "Cargando…" : failed ? "Error de lectura" : layer.raster != nil && raster.tiles.isEmpty ? "Sin imágenes" : "Sin vías")
+                            .font(.caption2.bold()).padding(6).background(.black.opacity(0.8),in:Capsule()).padding(8)
+                    }
                 }
             }.frame(height:320)
+            DisclosureGroup("Leyenda", isExpanded: $legend) { AtlasMapLegend() }
             if let guide=link.guide, let first=guide.points.first {
                 Button("Ver ruta · " + guide.name) { center=AtlasPoint(latitude:first.latitude,longitude:first.longitude); zoom=14 }
                     .font(.caption)
@@ -91,7 +92,7 @@ struct AtlasPhoneMap: View {
                     .toolbar { ToolbarItem(placement:.cancellationAction) { Button("Cerrar") { search=false } } }
             }
         }
-        .onChange(of: layer) { _, _ in raster = AtlasRasterResult() }
+        .onChange(of: layer) { _, _ in raster = AtlasRasterResult(); features = [] }
         .task(id:requestKey) {
             if !AtlasLayer.available.contains(layer) { layer = .streets; return }
             loading=true; failed=false
@@ -103,15 +104,16 @@ struct AtlasPhoneMap: View {
                 let roads = showRoads ? try AtlasStore.roads(center: c, radius: r, kind: k) : []
                 let places=showLabels ? ((try? AtlasPlaces.labels(center:c,radius:r,zoom:z)) ?? []) : []
                 let imagery = try package.map { try AtlasRaster.read($0, center: c, radius: r, zoom: z) } ?? AtlasRasterResult()
-                return (roads, places, imagery)
+                let land = showRoads && package == nil ? try AtlasFeatures.read(center:c,radius:r,zoom:z,limit:1200) : []
+                return (roads, places, imagery, land)
             }
             do {
                 let result=try await withTaskCancellationHandler(operation:{try await work.value},onCancel:{work.cancel()})
                 guard !Task.isCancelled else { return }
-                roads = result.0; labels = result.1; raster = result.2
+                roads = result.0; labels = result.1; raster = result.2; features = result.3
             } catch {
                 guard !Task.isCancelled else { return }
-                roads=[]; labels=[]; raster = AtlasRasterResult(); failed=true
+                roads=[]; labels=[]; features=[]; raster = AtlasRasterResult(); failed=true
             }
             loading=false
         }
@@ -123,4 +125,5 @@ struct AtlasPhoneMap: View {
         }.buttonStyle(.plain).accessibilityLabel(label)
     }
 }
+
 

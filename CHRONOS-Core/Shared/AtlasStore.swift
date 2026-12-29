@@ -17,6 +17,7 @@ struct AtlasRoad: Sendable {
     let a: AtlasPoint
     let b: AtlasPoint
     let kind: Int
+    var surface: Int = 0
 }
 
 enum AtlasPackage: String, Codable, Sendable {
@@ -93,12 +94,29 @@ enum AtlasStore {
         guard sqlite3_prepare_v2(db, "SELECT value FROM atlas_meta WHERE key='format'", -1, &stmt, nil) == SQLITE_OK else { throw Failure.invalid }
         defer { sqlite3_finalize(stmt) }
         guard sqlite3_step(stmt) == SQLITE_ROW, let value = sqlite3_column_text(stmt, 0),
-              String(cString: value) == (package == .roads ? "chronos-atlas-1" : "chronos-places-1") else { throw Failure.invalid }
+              (package == .roads ? ["chronos-atlas-1","chronos-atlas-2"].contains(String(cString:value)) : String(cString:value) == "chronos-places-1") else { throw Failure.invalid }
+        if package == .roads && String(cString:value) == "chronos-atlas-2" {
+            var check: OpaquePointer?
+            defer { sqlite3_finalize(check) }
+            guard sqlite3_prepare_v2(db, "SELECT f.geometry FROM features f JOIN feature_bounds b ON b.id=f.id LIMIT 1", -1, &check, nil) == SQLITE_OK,
+                  sqlite3_step(check) == SQLITE_ROW else { throw Failure.invalid }
+            var surface: OpaquePointer?
+            defer { sqlite3_finalize(surface) }
+            guard sqlite3_prepare_v2(db,"SELECT surface FROM roads LIMIT 1",-1,&surface,nil) == SQLITE_OK,
+                  sqlite3_step(surface) == SQLITE_ROW else { throw Failure.invalid }
+        }
         var roads: OpaquePointer?
         defer { sqlite3_finalize(roads) }
         let query = package == .roads ? "SELECT tx,ty,kind,x1,y1,x2,y2 FROM roads LIMIT 1" : "SELECT id,name,search,kind,x,y,tx,ty FROM places LIMIT 1"
         guard sqlite3_prepare_v2(db, query, -1, &roads, nil) == SQLITE_OK,
               sqlite3_step(roads) == SQLITE_ROW else { throw Failure.invalid }
+    }
+    static func detailed(_ db: OpaquePointer) -> Bool {
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db,"SELECT value FROM atlas_meta WHERE key='format'",-1,&stmt,nil) == SQLITE_OK,
+              sqlite3_step(stmt) == SQLITE_ROW, let value=sqlite3_column_text(stmt,0) else { return false }
+        return String(cString:value) == "chronos-atlas-2"
     }
     static func rasterMetadata(_ db: OpaquePointer, key: String) -> String? {
         var stmt: OpaquePointer?
@@ -167,14 +185,15 @@ enum AtlasStore {
         values.isExcludedFromBackup = true
         try? excluded.setResourceValues(values)
     }
-    static func roads(center: AtlasPoint, radius: Double, kind: Int) throws -> [AtlasRoad] {
-        let db = try open(file); defer { sqlite3_close(db) }
+    static func roads(center: AtlasPoint, radius: Double, kind: Int, fileURL: URL = AtlasStore.file) throws -> [AtlasRoad] {
+        let db = try open(fileURL); defer { sqlite3_close(db) }
         // Interrupt SQLite's internal sort/scan too, not just the Swift row loop.
         sqlite3_progress_handler(db, 1000, { _ in Task.isCancelled ? 1 : 0 }, nil)
         defer { sqlite3_progress_handler(db, 0, nil, nil) }
         var stmt: OpaquePointer?
         defer { sqlite3_finalize(stmt) }
-        let sql = "SELECT DISTINCT kind,x1,y1,x2,y2 FROM roads WHERE tx BETWEEN ? AND ? AND ty BETWEEN ? AND ? AND kind<=? AND max(x1,x2)>=? AND min(x1,x2)<=? AND max(y1,y2)>=? AND min(y1,y2)<=? ORDER BY kind LIMIT 9001"
+        let material = detailed(db) ? "surface" : "0"
+        let sql = "SELECT DISTINCT kind,x1,y1,x2,y2,\(material) FROM roads WHERE tx BETWEEN ? AND ? AND ty BETWEEN ? AND ? AND kind<=? AND max(x1,x2)>=? AND min(x1,x2)<=? AND max(y1,y2)>=? AND min(y1,y2)<=? ORDER BY kind LIMIT 9001"
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw Failure.invalid }
         let bounds = [Int((center.x-radius)/Double(tile)), Int((center.x+radius)/Double(tile)),
                       Int((center.y-radius)/Double(tile)), Int((center.y+radius)/Double(tile)), kind, Int(center.x-radius), Int(center.x+radius), Int(center.y-radius), Int(center.y+radius)]
@@ -190,10 +209,11 @@ enum AtlasStore {
             let a = AtlasPoint(x: n(1), y: n(2)), b = AtlasPoint(x: n(3), y: n(4))
             if max(a.x,b.x) >= center.x-radius && min(a.x,b.x) <= center.x+radius &&
                 max(a.y,b.y) >= center.y-radius && min(a.y,b.y) <= center.y+radius {
-                result.append(AtlasRoad(a: a, b: b, kind: Int(n(0))))
+                result.append(AtlasRoad(a: a, b: b, kind: Int(n(0)), surface: Int(n(5))))
             }
         }
     }
 }
+
 
 

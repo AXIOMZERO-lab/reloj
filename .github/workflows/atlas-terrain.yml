@@ -1,0 +1,46 @@
+name: Generate Colombia Offline Relief
+on:
+  workflow_dispatch:
+  push:
+    branches: [chronos-atlas]
+    paths:
+      - 'CHRONOS-Core/scripts/download_dem.py'
+      - 'CHRONOS-Core/scripts/finish_terrain.py'
+      - 'CHRONOS-Core/scripts/terrain-colors.txt'
+      - '.github/workflows/atlas-terrain.yml'
+permissions:
+  contents: read
+concurrency:
+  group: atlas-terrain
+  cancel-in-progress: true
+jobs:
+  relief:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install open GIS tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gdal-bin python3-gdal
+      - name: Download licensed regional elevation data
+        run: python3 CHRONOS-Core/scripts/download_dem.py dem
+      - name: Build elevation relief
+        run: |
+          set -euo pipefail
+          mkdir -p output
+          gdalbuildvrt dem.vrt dem/*.tif
+          gdalwarp -t_srs EPSG:3857 -tr 100 100 -r bilinear -dstnodata -32768 -co COMPRESS=DEFLATE dem.vrt elevation.tif
+          gdaldem hillshade -compute_edges -multidirectional elevation.tif shade.tif -co COMPRESS=DEFLATE
+          gdaldem color-relief elevation.tif CHRONOS-Core/scripts/terrain-colors.txt colors.tif -co COMPRESS=DEFLATE
+          gdal_calc.py -A colors.tif -B shade.tif --allBands=A --calc="A*(0.55+0.45*B/255.0)" --type=Byte --NoDataValue=0 --co=COMPRESS=DEFLATE --outfile=relief.tif
+          gdal_translate -of MBTILES -co TILE_FORMAT=JPEG -co QUALITY=80 -co NAME="Colombia GLO-90 relief" relief.tif output/Colombia.terrain.mbtiles
+          gdaladdo -r average output/Colombia.terrain.mbtiles 2 4 8 16 32 64
+          python3 CHRONOS-Core/scripts/finish_terrain.py output/Colombia.terrain.mbtiles
+          (cd output && sha256sum Colombia.terrain.mbtiles > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AXIORVAN-Colombia-Relief
+          path: output/
+          if-no-files-found: error
+          retention-days: 14

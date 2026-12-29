@@ -41,9 +41,10 @@ jobs:
           python3 scripts/test_places.py
       - name: Test compressed resumable blocks
         run: |
-          swiftc Shared/AtlasStore.swift Shared/AtlasBlocks.swift scripts/atlas-block-tests.swift -lsqlite3 -o /tmp/atlas-block-tests
+          swiftc Shared/AtlasStore.swift Shared/AtlasBlocks.swift Shared/AtlasFeatures.swift scripts/atlas-block-tests.swift -lsqlite3 -o /tmp/atlas-block-tests
           python3 scripts/test_raster_fixture.py /tmp/atlas-raster-test.mbtiles
-          /tmp/atlas-block-tests /tmp/atlas-raster-test.mbtiles
+          python3 scripts/test_atlas_v2.py /tmp/atlas-vector-v2-test.atlas
+          /tmp/atlas-block-tests /tmp/atlas-raster-test.mbtiles /tmp/atlas-vector-v2-test.atlas
       - name: Test GPX and relative route guidance
         run: |
           swiftc Shared/RouteArchive.swift Shared/AtlasGuide.swift scripts/guide-tests.swift -o /tmp/atlas-guide-tests
@@ -70,14 +71,15 @@ jobs:
           mkdir -p dist/Payload
           ditto build/Build/Products/Release-iphoneos/CHRONOS.app dist/Payload/CHRONOS.app
           python3 scripts/validate.py dist/Payload/CHRONOS.app
-          (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload AXIORVAN-2.2-unsigned.ipa)
-          unzip -t dist/AXIORVAN-2.2-unsigned.ipa
-          shasum -a 256 dist/AXIORVAN-2.2-unsigned.ipa
+          (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload AXIORVAN-2.3-unsigned.ipa)
+          unzip -t dist/AXIORVAN-2.3-unsigned.ipa
+          shasum -a 256 dist/AXIORVAN-2.3-unsigned.ipa
       - uses: actions/upload-artifact@v4
         with:
-          name: AXIORVAN-2.2-unsigned
-          path: CHRONOS-Core/dist/AXIORVAN-2.2-unsigned.ipa
+          name: AXIORVAN-2.3-unsigned
+          path: CHRONOS-Core/dist/AXIORVAN-2.3-unsigned.ipa
           if-no-files-found: error
           retention-days: 7
+
 
 

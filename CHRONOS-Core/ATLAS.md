@@ -41,3 +41,27 @@ El archivo de guía se guarda aparte de la bitácora y se puede quitar por dispo
 También se pueden exportar los recorridos registrados como GPX.
 Pruebas físicas pendientes: instalación, visualización de MBTiles reales,
 sincronización de GPX, rendimiento y cobertura GPS durante suspensión.
+
+
+## AXIORVAN 2.3 — cartografía a color
+
+El nuevo **Colombia.atlas** (formato chronos-atlas-2) reemplaza únicamente el mapa
+vial instalado. El lector conserva compatibilidad con el mapa anterior y
+Colombia.places sigue siendo válido. No se borran viajes ni odómetro.
+El nuevo mapa incluye geometrías OSM de agua, ríos, áreas habitadas, vegetación,
+parques y edificios. Se representan superficies declaradas (pavimento, tierra,
+grava) y se distingue camino con superficie desconocida de sendero.
+Los colores no implican autorización de acceso ni condiciones reales de la vía.
+Las geometrías se seleccionan por zoom y área visible con un límite de memoria;
+no todos los edificios y accidentes estarán visibles en todos los niveles.
+Los modos Calles, Rural, Nocturno y Conducción comparten el motor gráfico.
+La corona/zoom permite 8–18. El flujo de datos y las licencias ODbL permanecen.
+
+La generación independiente de relieve usa datos públicos Copernicus GLO-90
+(DSM, no fotografía, visualización regional de aproximadamente 100 m por píxel).
+El paquete Colombia.terrain.mbtiles se importa solo si se desea esa capa.
+El polígono rectangular de cobertura incluye áreas alrededor de Colombia.
+La cartografía satelital detallada todavía requiere adquirir/procesar un mosaico
+con licencia adecuada. No se inventan imágenes ni se descargan teselas prohibidas.
+La navegación GPX sigue disponible; el cálculo de ruta por calles y sus
+restricciones de circulación todavía requiere integrar un motor de ruteo.
