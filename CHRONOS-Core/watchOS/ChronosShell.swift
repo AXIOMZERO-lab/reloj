@@ -110,34 +110,37 @@ private struct HomePage: View {
 
     var body: some View {
         GeometryReader { geo in
-            let rowHeight = max(44, min(64, (geo.size.height - 120) / 2))
-            VStack(spacing: 4) {
-                HStack {
-                    Text("CHRONOS").font(.system(size: 19, weight: .bold, design: .monospaced))
-                        .tracking(0.3).foregroundStyle(appearance.ink).lineLimit(1).minimumScaleFactor(0.7)
-                    Spacer(minLength: 1)
-                    Button(action: onSettings) {
-                        Image(systemName: "gearshape").font(.system(size: 18, weight: .medium))
-                            .frame(width: 42, height: 40).contentShape(Rectangle())
-                    }.buttonStyle(.plain).foregroundStyle(appearance.accent)
-                        .disabled(gps.recording || (gps.speed ?? 0) > 3).accessibilityLabel("Configuración")
-                }
-                if geo.size.height >= 208 {
-                    tiles(rowHeight: rowHeight)
-                    Spacer(minLength: 0)
-                } else {
-                    ScrollView { tiles(rowHeight: 48) }
-                }
-                HStack(spacing: 4) {
-                    Circle().fill(gps.goodSignal ? appearance.secondaryAccent : appearance.muted).frame(width: 6, height: 6)
-                    Text(gps.quality).font(.system(size: 10, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
-                    Spacer(minLength: 2)
-                    Image(systemName: link.reachable ? "iphone" : "iphone.slash")
-                        .font(.system(size: 11)).accessibilityLabel(link.status)
-                    if appearance.isNight { Image(systemName: "moon.fill").font(.system(size: 10)).accessibilityLabel("Modo noche") }
-                }.foregroundStyle(appearance.muted)
-            }.padding(.horizontal, 3)
+            let rowHeight = max(44, min(62, (geo.size.height - 117) / 2))
+            if geo.size.height >= 196 {
+                menu(rowHeight: rowHeight)
+            } else {
+                ScrollView { menu(rowHeight: 44) }
+            }
         }
+    }
+
+    private func menu(rowHeight: CGFloat) -> some View {
+        VStack(spacing: 4) {
+            HStack {
+                Text("CHRONOS").font(.system(size: 18, weight: .bold, design: .monospaced))
+                    .foregroundStyle(appearance.ink).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer(minLength: 1)
+                Button(action: onSettings) {
+                    Image(systemName: "gearshape").font(.system(size: 17, weight: .medium))
+                        .frame(width: 42, height: 36).contentShape(Rectangle())
+                }.buttonStyle(.plain).foregroundStyle(appearance.accent)
+                    .disabled(gps.recording || (gps.speed ?? 0) > 3).accessibilityLabel("Configuración")
+            }
+            tiles(rowHeight: rowHeight)
+            HStack(spacing: 4) {
+                Circle().fill(gps.goodSignal ? appearance.secondaryAccent : appearance.muted).frame(width: 6, height: 6)
+                Text(gps.quality).font(.system(size: 10, weight: .medium)).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer(minLength: 2)
+                Image(systemName: link.reachable ? "iphone" : "iphone.slash")
+                    .font(.system(size: 11)).accessibilityLabel(link.status)
+                if appearance.isNight { Image(systemName: "moon.fill").font(.system(size: 10)).accessibilityLabel("Modo noche") }
+            }.foregroundStyle(appearance.muted)
+        }.padding(.horizontal, 3)
     }
 
     private func tiles(rowHeight: CGFloat) -> some View {
@@ -211,7 +214,7 @@ private struct EnvironmentPage: View {
                     item("cloud.rain", "Precipitación", metric(reading.precipitation, decimals: 1) + " mm")
                     Text("Open-Meteo · " + reading.date.formatted(date: .omitted, time: .shortened))
                         .font(.caption2).foregroundStyle(appearance.muted)
-                    Text("Datos modelados, no medición local.").font(.caption2).foregroundStyle(appearance.muted)
+                    
                 } else {
                     Image(systemName: "cloud.sun").font(.title).foregroundStyle(appearance.moduleColor(.environment))
                     Text(weather.enabled ? "Sin dato meteorológico vigente" : "Meteorología desactivada").font(.caption)

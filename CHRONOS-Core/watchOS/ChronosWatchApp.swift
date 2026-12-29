@@ -202,7 +202,7 @@ struct LogPage: View {
                                     Text("Cobertura no disponible").font(.caption2).foregroundStyle(appearance.muted)
                                 }
                                 if let stats = trip.telemetry {
-                                    Text("Inclinación estimada en giros válidos: " + clockDuration(stats.leanSeconds))
+                                    Text("Giros válidos · " + clockDuration(stats.leanSeconds))
                                         .font(.caption2).foregroundStyle(appearance.muted)
                                 }
                             }
@@ -218,8 +218,6 @@ struct LogPage: View {
                 Button("Ping iPhone") { link.ping() }
                     .disabled(!link.reachable).font(.caption2)
                 Text(link.lastReply).font(.caption2).foregroundStyle(appearance.muted)
-                Text("Registro GPS solicitado en segundo plano durante el viaje. La cobertura indica los intervalos realmente medidos.")
-                    .font(.system(size: 10)).foregroundStyle(appearance.muted)
             }
         }
         .sheet(item: $selected) { trip in
@@ -241,7 +239,6 @@ struct LogPage: View {
 
 struct RideReportView: View {
     @EnvironmentObject private var appearance: ChronosAppearance
-    @Environment(\.dismiss) private var dismiss
     let trip: TripSummary
 
     var body: some View {
@@ -274,11 +271,10 @@ struct RideReportView: View {
                         .font(.caption2).foregroundStyle(appearance.muted)
                 }
                 if trip.averageLean == nil {
-                    Text("Sin giros fiables para calcular la media.").font(.caption2).foregroundStyle(appearance.muted)
+                    Text("Sin giros fiables.").font(.caption2).foregroundStyle(appearance.muted)
                 } else {
-                    Text("Inclinación estimada por GPS, no medida directamente.").font(.caption2).foregroundStyle(appearance.muted)
+                    Text("Inclinación GPS estimada.").font(.caption2).foregroundStyle(appearance.muted)
                 }
-                Button("Cerrar") { dismiss() }.tint(appearance.accent)
             }.padding(.horizontal, 3)
         }
     }

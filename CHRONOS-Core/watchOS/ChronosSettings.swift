@@ -4,27 +4,15 @@ struct ChronosSettings: View {
     @EnvironmentObject private var appearance: ChronosAppearance
     @ObservedObject var gps: GPS
     @ObservedObject var weather: MotoWeather
-    @Environment(\.dismiss) private var dismiss
     @State private var confirmReset = false
     @State private var shortcutRefreshRequested = false
+    @State private var expanded: String?
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text("Configuración").font(.headline).foregroundStyle(appearance.ink)
-                    Spacer()
-                    Button { dismiss() } label: { Image(systemName: "xmark.circle.fill").font(.title3) }
-                        .buttonStyle(.plain).foregroundStyle(appearance.accent).accessibilityLabel("Cerrar")
-                }
+                Text("Configuración").font(.headline).foregroundStyle(appearance.ink)
                 section("APARIENCIA")
-                Picker("Paleta", selection: $appearance.palette) {
-                    ForEach(ChronosPalette.allCases) { item in
-                        HStack {
-                            Circle().fill(item.primary).frame(width: 8, height: 8)
-                            Text(item.label)
-                        }.tag(item)
-                    }
-                }
+                choice("Paleta", selection: $appearance.palette, options: ChronosPalette.allCases, title: { $0.label })
                 HStack {
                     Circle().fill(appearance.accent).frame(width: 13, height: 13)
                     Circle().fill(appearance.secondaryAccent).frame(width: 13, height: 13)
@@ -34,82 +22,130 @@ struct ChronosSettings: View {
                         .monospacedDigit()
                 }.foregroundStyle(appearance.ink).padding(7)
                     .background(appearance.surface, in: RoundedRectangle(cornerRadius: 10))
-                Text("Tamaño · \(Int((appearance.scale * 100).rounded())) %").font(.caption)
-                Slider(value: $appearance.scale, in: 0.85...1.2, step: 0.05)
-                    .accessibilityLabel("Tamaño de instrumentos")
-                Text("Velocímetro · \(Int((appearance.speedScale * 100).rounded())) %").font(.caption)
-                Slider(value: $appearance.speedScale, in: 0.8...1.25, step: 0.05)
-                    .accessibilityLabel("Tamaño del velocímetro")
-                Text("Vista previa ilustrativa").font(.caption2).foregroundStyle(appearance.muted)
+                percent("Tamaño", value: $appearance.scale, limits: 0.85...1.2)
+                percent("Velocímetro", value: $appearance.speedScale, limits: 0.8...1.25)
                 section("MODO NOCHE")
-                Picker("Apariencia", selection: $appearance.night) {
-                    ForEach(ChronosNight.allCases) { Text($0.label).tag($0) }
-                }
+                choice("Modo", selection: $appearance.night, options: ChronosNight.allCases, title: { $0.label })
                 if appearance.night == .automatic {
-                    Picker("Desde", selection: $appearance.nightStart) {
-                        ForEach(0..<24, id: \.self) { Text(String(format: "%02d:00", $0)).tag($0) }
-                    }
-                    Picker("Hasta", selection: $appearance.nightEnd) {
-                        ForEach(0..<24, id: \.self) { Text(String(format: "%02d:00", $0)).tag($0) }
-                    }
+                    hour("Desde", value: $appearance.nightStart)
+                    hour("Hasta", value: $appearance.nightEnd)
                     if appearance.nightStart == appearance.nightEnd {
                         Text("Horario igual: noche todo el día.").font(.caption2).foregroundStyle(appearance.muted)
                     }
                 }
-                Text("Intensidad nocturna · \(Int((appearance.nightIntensity * 100).rounded())) %").font(.caption)
-                Slider(value: $appearance.nightIntensity, in: 0.55...1, step: 0.05)
-                    .accessibilityLabel("Intensidad de colores nocturnos")
-                Text("Ajusta los colores de CHRONOS, no el brillo del sistema.").font(.caption2).foregroundStyle(appearance.muted)
+                percent("Intensidad del tema", value: $appearance.nightIntensity, limits: 0.55...1)
                 section("NAVEGACIÓN")
-                Picker("Al iniciar", selection: $appearance.launch) {
-                    ForEach(ChronosModule.allCases) { Text($0.label).tag($0) }
-                }
+                choice("Al iniciar", selection: $appearance.launch, options: ChronosModule.allCases, title: { $0.label })
                 section("MOTO")
-                Picker("Rotación", selection: $appearance.rotation) {
-                    ForEach([0, 90, 180, 270], id: \.self) { Text("\($0)°").tag($0) }
-                }
+                choice("Rotación", selection: $appearance.rotation, options: [0, 90, 180, 270], title: { "\($0)°" })
                 Toggle("Inclinación", isOn: $appearance.showLean)
                 Toggle("Viento", isOn: $appearance.showWind)
-                Text("La inclinación es una estimación GPS; no mide el ángulo real de la moto.").font(.caption2).foregroundStyle(appearance.muted)
+                Text("Inclinación estimada por GPS.").font(.caption2).foregroundStyle(appearance.muted)
                 section("METEOROLOGÍA")
                 Toggle("Open-Meteo", isOn: Binding(get: { weather.enabled }, set: {
                     weather.setEnabled($0)
                     if $0 { weather.update(position: gps.position) }
                 }))
-                Text("Opcional. Envía ubicación aproximada con tu autorización para consultar el tiempo. Datos modelados, no mediciones locales.")
+                Text("Comparte ubicación aproximada con Open-Meteo. Requiere internet.")
                     .font(.caption2).foregroundStyle(appearance.muted)
                 if let accuracy = gps.speedAccuracy {
                     Text("Precisión velocidad ± \(metric(accuracy, decimals: 1)) km/h").font(.caption2)
                 }
                 section("CARÁTULAS Y WIDGETS")
-                Text("En la carátula oficial, mantén pulsado → Editar → Complicaciones → CHRONOS. Elige Moto, Explorer, Bitácora o Entorno. También están en la pila inteligente.")
-                    .font(.caption2).foregroundStyle(appearance.muted)
-                Text("Abren el módulo; no inician ni finalizan viajes automáticamente.").font(.caption2).foregroundStyle(appearance.muted)
+                Text("Carátula → Editar → Complicaciones → CHRONOS.").font(.caption2).foregroundStyle(appearance.muted)
                 section("SIRI Y ATAJOS")
                 Button("Actualizar registro de atajos") {
                     ChronosAppShortcuts.updateAppShortcutParameters()
                     shortcutRefreshRequested = true
                 }.font(.caption)
                 if shortcutRefreshRequested {
-                    Text("Registro solicitado. Abre Atajos y busca CHRONOS.")
+                    Text("Registro solicitado.")
                         .font(.caption2).foregroundStyle(appearance.muted)
                 }
-                Text("En Atajos del reloj, busca CHRONOS. Asigna «Menú CHRONOS» o «Abrir Moto» al botón de acción si aparece disponible.")
-                    .font(.caption2).foregroundStyle(appearance.muted)
-                Text("Frases: «Modo Moto de CHRONOS», «Modo nocturno de CHRONOS». No modifican los registros; si hay viaje activo, se conserva Moto.")
-                    .font(.caption2).foregroundStyle(appearance.muted)
+                Text("Botón Acción → Atajos → Menú CHRONOS.").font(.caption2).foregroundStyle(appearance.muted)
                 Button("Restablecer apariencia", role: .destructive) { confirmReset = true }
                     .font(.caption)
                     .confirmationDialog("Restablecer preferencias visuales", isPresented: $confirmReset) {
                         Button("Restablecer", role: .destructive) { appearance.reset() }
                         Button("Cancelar", role: .cancel) {}
                     }
-                Text("Los recorridos y el permiso meteorológico se conservan.").font(.caption2).foregroundStyle(appearance.muted)
             }.padding(.horizontal, 4).padding(.bottom, 8)
         }
         .tint(appearance.accent)
         .foregroundStyle(appearance.ink)
         .background(Color.black)
+    }
+
+    private func choice<T: Hashable>(_ label: String, selection: Binding<T>, options: [T], title: @escaping (T) -> String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button {
+                expanded = expanded == label ? nil : label
+            } label: {
+                HStack(spacing: 5) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(label).font(.caption2).foregroundStyle(appearance.muted)
+                        Text(title(selection.wrappedValue)).font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(appearance.ink).lineLimit(2)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: expanded == label ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(appearance.accent)
+                }.padding(.horizontal, 9).frame(minHeight: 44).contentShape(Rectangle())
+                    .background(appearance.surface, in: RoundedRectangle(cornerRadius: 10))
+            }.buttonStyle(.plain)
+            if expanded == label {
+                ForEach(options, id: \.self) { option in
+                    Button {
+                        selection.wrappedValue = option
+                        expanded = nil
+                    } label: {
+                        HStack {
+                            if let palette = option as? ChronosPalette {
+                                Circle().fill(palette.primary).frame(width: 10, height: 10)
+                                Circle().fill(palette.secondary).frame(width: 10, height: 10)
+                            }
+                            Text(title(option)).font(.system(size: 13)).lineLimit(2)
+                            Spacer(minLength: 0)
+                            if option == selection.wrappedValue { Image(systemName: "checkmark").foregroundStyle(appearance.secondaryAccent) }
+                        }.padding(.horizontal, 9).frame(minHeight: 44).contentShape(Rectangle())
+                        .background(appearance.surface, in: RoundedRectangle(cornerRadius: 8))
+                    }.buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private func percent(_ label: String, value: Binding<Double>, limits: ClosedRange<Double>) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(label).font(.caption2).foregroundStyle(appearance.muted)
+            HStack {
+                Button { value.wrappedValue = max(limits.lowerBound, (value.wrappedValue * 100 - 5).rounded() / 100) } label: {
+                    Image(systemName: "minus").frame(width: 42, height: 42).contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(value.wrappedValue <= limits.lowerBound)
+                    .accessibilityLabel(label + ": reducir")
+                Spacer(minLength: 0)
+                Text("\(Int((value.wrappedValue * 100).rounded()))%").font(.system(size: 17, weight: .semibold, design: .rounded)).monospacedDigit()
+                Spacer(minLength: 0)
+                Button { value.wrappedValue = min(limits.upperBound, (value.wrappedValue * 100 + 5).rounded() / 100) } label: {
+                    Image(systemName: "plus").frame(width: 42, height: 42).contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(value.wrappedValue >= limits.upperBound)
+                    .accessibilityLabel(label + ": aumentar")
+            }.padding(.horizontal, 4).background(appearance.surface, in: RoundedRectangle(cornerRadius: 10))
+        }
+    }
+
+    private func hour(_ label: String, value: Binding<Int>) -> some View {
+        HStack(spacing: 2) {
+            Text(label).font(.caption2).foregroundStyle(appearance.muted)
+            Spacer(minLength: 0)
+            Button { value.wrappedValue = (value.wrappedValue + 23) % 24 } label: {
+                Image(systemName: "minus").frame(width: 36, height: 42).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel(label + ": una hora menos")
+            Text(String(format: "%02d:00", value.wrappedValue)).font(.system(size: 14, weight: .semibold)).monospacedDigit()
+            Button { value.wrappedValue = (value.wrappedValue + 1) % 24 } label: {
+                Image(systemName: "plus").frame(width: 36, height: 42).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel(label + ": una hora más")
+        }
     }
 
     private func section(_ label: String) -> some View {
