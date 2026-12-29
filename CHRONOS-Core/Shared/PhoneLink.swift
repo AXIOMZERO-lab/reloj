@@ -12,6 +12,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
     @Published private(set) var atlasStatus = AtlasStore.installed ? "Mapa local disponible" : "Sin mapa local"
     @Published private(set) var atlasRevision = 0
     @Published private(set) var atlasBusy = false
+    @Published private(set) var atlasHasPartial = false
     @Published private(set) var totals = RideTotals()
     @Published private(set) var watchTotals: RideTotals?
     var totalDistance: Double { max(totals.meters, watchTotals?.meters ?? 0) }
@@ -35,6 +36,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         AtlasStore.cleanInterruptedImports()
         #if os(watchOS)
         AtlasReceiver.recover()
+        atlasHasPartial = AtlasReceiver.hasPartial
         #endif
         let defaults = UserDefaults.standard
         if let data = defaults.data(forKey: historyKey), let history = try? JSONDecoder().decode(RideHistory.self, from: data) {
@@ -84,15 +86,30 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         }
     }
 
-    func saveTrip(_ trip: TripSummary) {
-        guard deletion.permits(trip.id), !trips.contains(where: { $0.id == trip.id }) else { return }
-        trips.insert(trip, at: 0)
-        trips.sort { $0.date > $1.date }
-        totals.add(trip)
-        persistTrips()
+    @discardableResult func saveTrip(_ trip: TripSummary) -> Bool { saveBatch([trip]) }
+
+    // Commit the entire batch once, then acknowledge. No duplicate odometer increments.
+    private func saveBatch(_ incoming: [TripSummary]) -> Bool {
+        var known = Set(trips.map(\.id))
+        var nextTrips = trips
+        var nextTotals = totals
+        for trip in incoming where deletion.permits(trip.id) && known.insert(trip.id).inserted {
+            nextTrips.append(trip)
+            nextTotals.add(trip)
+        }
+        guard nextTrips.count != trips.count else { return true }
+        nextTrips.sort { $0.date > $1.date }
+        guard let data = try? JSONEncoder().encode(RideHistory(trips: nextTrips, totals: nextTotals)) else {
+            syncStatus = "No se pudo guardar el viaje; conservado para reintentar"
+            return false
+        }
+        UserDefaults.standard.set(data, forKey: historyKey)
+        UserDefaults.standard.removeObject(forKey: tripsKey)
+        trips = nextTrips; totals = nextTotals
         #if os(watchOS)
         publishOdometer()
         #endif
+        return true
     }
 
     private func persistTrips() {
@@ -178,7 +195,8 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
         #else
         if kind == "atlasBlockCancel", let id = userInfo["id"] as? String {
             AtlasReceiver.cancel(id)
-            onMain { self.atlasBusy = false; self.atlasStatus = "Transferencia cancelada" }
+            let partial = AtlasReceiver.hasPartial
+            onMain { self.atlasBusy = false; self.atlasHasPartial = partial; self.atlasStatus = "Transferencia cancelada" }
             return
         }
         #endif
@@ -207,7 +225,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
               let data = userInfo["data"] as? Data,
               let incoming = try? JSONDecoder().decode([TripSummary].self, from: data) else { return }
         onMain {
-            incoming.forEach { self.saveTrip($0) }
+            guard self.saveBatch(incoming) else { return }
             self.syncStatus = "Sesiones recibidas"
             let ids = incoming.map { $0.id.uuidString }
             if session.activationState == .activated { session.transferUserInfo(["kind": "tripAck", "ids": ids]) }
@@ -303,6 +321,7 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
                 session.transferUserInfo(["kind":"atlasBlockAck", "id":id, "next":0, "error":"Descarga eliminada en el reloj; cancela el envío y comienza uno nuevo"])
             }
             atlasStatus = "Descarga parcial eliminada"
+            atlasHasPartial = false
             atlasRevision += 1
         }
     }
@@ -330,9 +349,11 @@ final class PhoneLink: NSObject, ObservableObject, WCSessionDelegate {
             session.transferUserInfo(ack)
             if session.isReachable { session.sendMessage(ack, replyHandler: nil, errorHandler: nil) }
         }
+        let partial = AtlasReceiver.hasPartial
         onMain {
             self.atlasStatus = status
             self.atlasBusy = false
+            self.atlasHasPartial = partial
             if success { self.atlasRevision += 1 }
         }
     }

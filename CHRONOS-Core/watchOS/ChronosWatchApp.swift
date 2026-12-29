@@ -22,7 +22,7 @@ struct ChronosWatchApp: App {
             .onReceive(clock) { _ in appearance.refresh() }
             .preferredColorScheme(.dark)
             .onAppear {
-                if let trip = gps.pendingTrip { link.saveTrip(trip); gps.acknowledgeTrip(trip.id) }
+                if let trip = gps.pendingTrip, link.saveTrip(trip) { gps.acknowledgeTrip(trip.id) }
                 if phase == .active { gps.begin(); link.syncTrips(); appearance.refresh() }
             }
             .onDisappear { gps.end(); weather.cancel() }
@@ -30,7 +30,10 @@ struct ChronosWatchApp: App {
                 if phase == .active { weather.update(position: position) }
             }
             .onChange(of: phase) { _, next in
-                if next == .active { gps.begin(); link.syncTrips(); appearance.refresh() }
+                if next == .active {
+                    if let trip = gps.pendingTrip, link.saveTrip(trip) { gps.acknowledgeTrip(trip.id) }
+                    gps.begin(); link.syncTrips(); appearance.refresh()
+                }
                 else if next == .background { gps.end(); weather.cancel() }
                 else { weather.cancel() }
             }
@@ -96,6 +99,7 @@ private struct CompassDial: View {
 struct ExplorerPage: View {
     @EnvironmentObject private var appearance: ChronosAppearance
     @ObservedObject var gps: GPS
+    @State private var confirmWaypointRemoval = false
     var body: some View {
         ScrollView {
             VStack(spacing: 6) {
@@ -103,6 +107,7 @@ struct ExplorerPage: View {
                 Text(gps.direction.map { "\(Int($0))°" } ?? "—")
                     .font(.system(size: CGFloat(24 * appearance.scale), weight: .semibold, design: .monospaced))
                 Text(gps.directionLabel).font(.caption2).foregroundStyle(appearance.muted)
+                Text(gps.quality).font(.caption2).foregroundStyle(gps.goodSignal ? appearance.secondaryAccent : appearance.muted)
                 HStack(spacing: 5) {
                     MetricCell(title: gps.altitudeSource, value: metric(gps.altitude), unit: "m")
                     MetricCell(title: "Presión", value: metric(gps.pressure), unit: "hPa")
@@ -117,7 +122,7 @@ struct ExplorerPage: View {
                         MetricCell(title: "Punto", value: metric(gps.waypointDistance.map { $0 / 1000 }, decimals: 2), unit: "km")
                         MetricCell(title: "Dirección", value: metric(gps.waypointBearing), unit: "°")
                     }
-                    Button("Borrar punto", role: .destructive) { gps.clearWaypoint() }
+                    Button("Borrar punto", role: .destructive) { confirmWaypointRemoval = true }
                         .font(.caption2)
                 }
                 Button {
@@ -127,9 +132,13 @@ struct ExplorerPage: View {
                         .font(.system(size: 12, weight: .semibold))
                 }
                 .tint(appearance.secondaryAccent).buttonStyle(.bordered)
-                .disabled((gps.accuracy ?? 999) > 50 || gps.position == nil)
+                .disabled((gps.accuracy ?? 999) > 50 || gps.position.map { MotoMath.fresh($0.timestamp, limit: 5) } != true)
             }
         }
+        .alert("¿Borrar punto guardado?", isPresented: $confirmWaypointRemoval) {
+            Button("Borrar", role: .destructive) { gps.clearWaypoint() }
+            Button("Cancelar", role: .cancel) {}
+        } message: { Text("Se elimina el punto de referencia. Los viajes y mapas no cambian.") }
     }
 }
 

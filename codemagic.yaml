@@ -36,8 +36,8 @@ workflows:
           mkdir -p dist/Payload
           ditto build/Build/Products/Release-iphoneos/CHRONOS.app dist/Payload/CHRONOS.app
           python3 scripts/validate.py dist/Payload/CHRONOS.app
-          (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload CHRONOS-Atlas-1.10-unsigned.ipa)
-          unzip -t dist/CHRONOS-Atlas-1.10-unsigned.ipa
-          shasum -a 256 dist/CHRONOS-Atlas-1.10-unsigned.ipa
+          (cd dist && ditto -c -k --sequesterRsrc --keepParent Payload CHRONOS-Atlas-1.11-unsigned.ipa)
+          unzip -t dist/CHRONOS-Atlas-1.11-unsigned.ipa
+          shasum -a 256 dist/CHRONOS-Atlas-1.11-unsigned.ipa
     artifacts:
-      - CHRONOS-Core/dist/CHRONOS-Atlas-1.10-unsigned.ipa
+      - CHRONOS-Core/dist/CHRONOS-Atlas-1.11-unsigned.ipa

@@ -21,7 +21,7 @@ struct ChronosApp: App {
         WindowGroup {
             NavigationStack {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
+                    LazyVStack(alignment: .leading, spacing: 18) {
                         HStack(spacing: 15) {
                             Image(systemName: "applewatch").font(.system(size: 34)).foregroundStyle(amber)
                             VStack(alignment: .leading, spacing: 4) {

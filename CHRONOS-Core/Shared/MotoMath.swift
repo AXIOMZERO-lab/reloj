@@ -107,6 +107,26 @@ enum MotoMath {
         return age >= -2 && age <= limit
     }
 
+    // A delayed batch may belong to an active ride without being a current display fix.
+    static func acceptsRideFix(_ date: Date, now: Date, segmentStart: Date?) -> Bool {
+        guard let segmentStart, date >= segmentStart else { return false }
+        return fresh(date, now: now, limit: 300)
+    }
+
+    // Track continuity using the last observation, not the distance anchor:
+    // slow travel can need several fixes to exceed the uncertainty threshold.
+    enum DistanceDecision: Equatable { case reset, hold, add }
+    static func distanceDecision(observationGap: Double, anchorAge: Double, step: Double,
+                                 previousAccuracy: Double, accuracy: Double, speed: Double) -> DistanceDecision {
+        guard [observationGap, anchorAge, step, previousAccuracy, accuracy, speed].allSatisfy({ $0.isFinite }),
+              observationGap > 0, observationGap <= 15, anchorAge > 0, step >= 0,
+              (0...35).contains(previousAccuracy), (0...35).contains(accuracy),
+              step / anchorAge <= 80 else { return .reset }
+        if speed >= 0 && speed <= 0.5 { return .reset }
+        let minimum = max(5, min(20, max(previousAccuracy, accuracy) * 0.5))
+        return step >= minimum ? .add : .hold
+    }
+
     // Local scheduled appearance; same hour means all-day night.
     static func nightHour(_ hour: Int, start: Int, end: Int) -> Bool {
         guard (0..<24).contains(hour), (0..<24).contains(start), (0..<24).contains(end) else { return false }

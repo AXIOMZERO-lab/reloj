@@ -65,6 +65,16 @@ struct AtlasPage: View {
                     .overlay(alignment: .topLeading) {
                         Text("N ↑").font(.system(size: 10, weight: .bold)).padding(5)
                     }
+                    .overlay(alignment: .bottomLeading) {
+                        let lat = atan(sinh(Double.pi * (1 - 2 * center.y / AtlasPoint.world)))
+                        let meters = 2 * radius * 36 / Double(max(1, min(geo.size.width, geo.size.height))) *
+                            (40_075_016.7 / AtlasPoint.world) * cos(lat)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Rectangle().fill(appearance.ink).frame(width: 36, height: 2)
+                            Text("≈ " + (meters >= 1000 ? metric(meters / 1000, decimals: 1) + " km" : metric(meters) + " m"))
+                                .font(.system(size: 8, weight: .medium)).foregroundStyle(appearance.ink)
+                        }.padding(4).background(appearance.surface.opacity(0.85), in: RoundedRectangle(cornerRadius: 5)).padding(3)
+                    }
                     .accessibilityLabel("Mapa vial local")
                 }
                 HStack {
@@ -74,7 +84,7 @@ struct AtlasPage: View {
                     }.foregroundStyle(appearance.secondaryAccent)
                     Button { zoom = min(17, zoom+1) } label: { Image(systemName: "plus.magnifyingglass") }.disabled(zoom == 17)
                 }.buttonStyle(.bordered).controlSize(.mini)
-                Text(loading ? "Cargando mapa…" : message).font(.system(size: 10)).lineLimit(1).minimumScaleFactor(0.7)
+                Text(loading ? "Cargando mapa…" : message == "Mapa offline" ? (gps.goodSignal ? "Offline · GPS listo" : "Offline · esperando GPS") : message).font(.system(size: 10)).lineLimit(1).minimumScaleFactor(0.7)
                 HStack(spacing: 3) {
                     Text("© OpenStreetMap contributors").font(.system(size: 8)).foregroundStyle(appearance.muted)
                     Spacer(minLength: 1)
@@ -89,7 +99,7 @@ struct AtlasPage: View {
                 Text("Importa Colombia.atlas en CHRONOS del iPhone y envíalo al reloj.").font(.caption2).multilineTextAlignment(.center)
                 Text(link.atlasStatus).font(.caption2).foregroundStyle(appearance.muted)
             }
-            if !link.atlasBusy && AtlasReceiver.hasPartial {
+            if !link.atlasBusy && link.atlasHasPartial {
                 Button("Borrar descarga parcial", role: .destructive) { confirmPartial = true }
                     .font(.system(size: 10)).buttonStyle(.plain)
             }
@@ -107,13 +117,15 @@ struct AtlasPage: View {
         .task(id: requestKey) {
             guard AtlasStore.installed else { roads = []; loading = false; return }
             loading = true
+            do { try await Task.sleep(for: .milliseconds(180)) } catch { return }
+            guard !Task.isCancelled else { return }
             let c = center, r = radius * 2, k = zoom <= 11 ? 2 : zoom <= 13 ? 3 : 5
             let work = Task.detached(priority: .utility) { try AtlasStore.roads(center: c, radius: r, kind: k) }
             do {
                 let result = try await withTaskCancellationHandler(operation: { try await work.value }, onCancel: { work.cancel() })
                 guard !Task.isCancelled else { return }
                 roads = result
-                message = result.isEmpty ? "Sin vías en esta zona" : result.count >= 9001 ? "Acerca para ver más vías" : "Offline · GPS " + (gps.goodSignal ? "listo" : "sin señal")
+                message = result.isEmpty ? "Sin vías en esta zona" : result.count >= 9001 ? "Acerca para ver más vías" : "Mapa offline"
             } catch {
                 guard !Task.isCancelled else { return }
                 roads = []; message = "Error de lectura"

@@ -115,6 +115,9 @@ enum AtlasStore {
     }
     static func roads(center: AtlasPoint, radius: Double, kind: Int) throws -> [AtlasRoad] {
         let db = try open(file); defer { sqlite3_close(db) }
+        // Interrupt SQLite's internal sort/scan too, not just the Swift row loop.
+        sqlite3_progress_handler(db, 1000, { _ in Task.isCancelled ? 1 : 0 }, nil)
+        defer { sqlite3_progress_handler(db, 0, nil, nil) }
         var stmt: OpaquePointer?
         defer { sqlite3_finalize(stmt) }
         let sql = "SELECT DISTINCT kind,x1,y1,x2,y2 FROM roads WHERE tx BETWEEN ? AND ? AND ty BETWEEN ? AND ? AND kind<=? AND max(x1,x2)>=? AND min(x1,x2)<=? AND max(y1,y2)>=? AND min(y1,y2)<=? ORDER BY kind LIMIT 9001"
@@ -127,6 +130,7 @@ enum AtlasStore {
             if Task.isCancelled { throw CancellationError() }
             let code = sqlite3_step(stmt)
             if code == SQLITE_DONE { return result }
+            if code == SQLITE_INTERRUPT { throw CancellationError() }
             guard code == SQLITE_ROW else { throw Failure.invalid }
             func n(_ i: Int32) -> Double { Double(sqlite3_column_int(stmt, i)) }
             let a = AtlasPoint(x: n(1), y: n(2)), b = AtlasPoint(x: n(3), y: n(4))

@@ -113,11 +113,14 @@ struct MotoPage: View {
             Text(metric(gps.speed))
                 .font(.system(size: max(34, font), weight: .heavy, design: .default))
                 .monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
-                .foregroundStyle(appearance.ink).frame(maxWidth: .infinity, alignment: .leading)
+                .foregroundStyle(gps.speedSource == "Última lectura" ? appearance.muted : appearance.ink).frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityLabel("Velocidad " + metric(gps.speed) + " kilómetros por hora")
             HStack(spacing: 3) {
                 Text("km/h").font(.system(size: 11, weight: .medium))
                 Text("· " + gps.speedSource).font(.system(size: 8, weight: .medium)).lineLimit(1).minimumScaleFactor(0.65)
+                if let uncertainty = gps.speedAccuracy {
+                    Text("±" + metric(uncertainty)).font(.system(size: 8, weight: .medium)).monospacedDigit().lineLimit(1)
+                }
             }.foregroundStyle(appearance.muted)
         }.frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -169,15 +172,21 @@ struct MotoPage: View {
     private func toggleTrip() {
         if gps.recording {
             if let trip = gps.finishTrip() {
-                link.saveTrip(trip)
-                gps.acknowledgeTrip(trip.id)
-                link.syncTrips()
-                completedTrip = trip
+                if link.saveTrip(trip) {
+                    gps.acknowledgeTrip(trip.id)
+                    link.syncTrips()
+                    completedTrip = trip
+                }
             }
             WKInterfaceDevice.current().play(.success)
         } else {
+            if let pending = gps.pendingTrip {
+                guard link.saveTrip(pending) else { return }
+                gps.acknowledgeTrip(pending.id)
+                link.syncTrips()
+            }
             gps.startTrip()
-            WKInterfaceDevice.current().play(.start)
+            if gps.recording { WKInterfaceDevice.current().play(.start) }
         }
     }
 }

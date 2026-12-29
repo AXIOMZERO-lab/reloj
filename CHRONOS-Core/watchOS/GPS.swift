@@ -51,6 +51,9 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
     private var segmentStart: Date?
     private var accumulated: TimeInterval = 0
     private var anchor: CLLocation?
+    private var lastDistanceFix: Date?
+    private var precisionRequested = true
+    private var headingRequested = true
     private var turnEstimator = MotoMath.TurnEstimator()
     private var altitudeAnchor: Double?
     private var currentID: UUID?
@@ -87,22 +90,43 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
         if accuracy > 35 { return "GPS débil" }
         return "GPS ±\(Int(accuracy.rounded())) m"
     }
-    var goodSignal: Bool { (accuracy ?? .infinity) <= 35 }
+    var goodSignal: Bool { (accuracy ?? .infinity) <= 35 && lastSample.map { MotoMath.fresh($0, limit: 12) } == true }
     var direction: Double? { heading ?? course }
     var directionLabel: String { heading != nil ? (headingIsTrue ? "Norte verdadero" : "Norte magnético") : course != nil ? "Rumbo GPS" : "Sin rumbo" }
     var directionIsTrue: Bool { heading == nil ? course != nil : headingIsTrue }
     var waypointDistance: Double? {
-        guard let position, let waypoint else { return nil }
+        guard goodSignal, let position, let waypoint else { return nil }
         return position.distance(from: waypoint.location)
     }
     var waypointBearing: Double? {
-        guard let position, let waypoint else { return nil }
+        guard goodSignal, let position, let waypoint else { return nil }
         let a = position.coordinate.latitude * .pi / 180
         let b = waypoint.latitude * .pi / 180
         let d = (waypoint.longitude - position.coordinate.longitude) * .pi / 180
         let y = sin(d) * cos(b)
         let x = cos(a) * sin(b) - sin(a) * cos(b) * cos(d)
         return (atan2(y, x) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360)
+    }
+
+    // Economical sampling in menus; keep high accuracy in map/compass/moto or any active ride.
+    func setDemand(precision: Bool, heading: Bool) {
+        precisionRequested = precision
+        headingRequested = heading
+        configureSampling()
+        if foreground && (manager.authorizationStatus == .authorizedAlways || manager.authorizationStatus == .authorizedWhenInUse) {
+            if headingRequested && CLLocationManager.headingAvailable() { manager.startUpdatingHeading() }
+            else { manager.stopUpdatingHeading(); self.heading = nil; lastHeading = nil }
+        }
+    }
+
+    private func configureSampling() {
+        if recording || precisionRequested {
+            manager.desiredAccuracy = kCLLocationAccuracyBestForNavigation
+            manager.distanceFilter = kCLDistanceFilterNone
+        } else {
+            manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
+            manager.distanceFilter = 10
+        }
     }
 
     func begin() {
@@ -158,7 +182,7 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func startTrip() {
-        guard !recording else { return }
+        guard !recording, pendingTrip == nil else { return }
         recording = true
         tripDate = Date()
         currentID = UUID()
@@ -172,6 +196,8 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
         ascent = 0
         altitudeAnchor = nil
         anchor = nil
+        lastDistanceFix = nil
+        configureSampling()
         if active { syncPermission() }
         checkpoint()
     }
@@ -185,6 +211,7 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
         checkpoint(completed: true)
         recording = false
         configureBackground(false)
+        configureSampling()
         sessionPaused = false
         return trip
     }
@@ -223,7 +250,7 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func markWaypoint() -> Bool {
-        guard let position, position.horizontalAccuracy <= 50 else { return false }
+        guard let position, position.horizontalAccuracy <= 50, MotoMath.fresh(position.timestamp, limit: 5) else { return false }
         let mark = Waypoint(latitude: position.coordinate.latitude,
                             longitude: position.coordinate.longitude, date: Date())
         waypoint = mark
@@ -245,6 +272,7 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
         turnEstimator.reset(); lean = nil
         elapsed = accumulated
         anchor = nil
+        lastDistanceFix = nil
         altitudeAnchor = nil
     }
 
@@ -253,15 +281,15 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
         if recording && Date().timeIntervalSince(lastCheckpoint) >= 5 { checkpoint() }
         if let lastSpeedAt {
             if !MotoMath.fresh(lastSpeedAt, limit: 8) { speed = nil; speedAccuracy = nil; speedSource = "Sin velocidad"; self.lastSpeedAt = nil }
-            else if Date().timeIntervalSince(lastSpeedAt) > 3 { speedSource = "Última lectura" }
+            else if Date().timeIntervalSince(lastSpeedAt) > 3 && speedSource != "Última lectura" { speedSource = "Última lectura" }
         }
-        if let lastSample, !MotoMath.fresh(lastSample, limit: 12) { clearLocation() }
+        if let lastSample, !MotoMath.fresh(lastSample, limit: 12) { clearLocation(resetTracking: !recording) }
         if let lastHeading, Date().timeIntervalSince(lastHeading) > 5 { heading = nil }
         if let lastAltitude, Date().timeIntervalSince(lastAltitude) > 10 { altitude = nil; absoluteAltitudeSeen = false }
         if let lastPressure, Date().timeIntervalSince(lastPressure) > 10 { pressure = nil }
     }
 
-    private func clearLocation() {
+    private func clearLocation(resetTracking: Bool = true) {
         speed = nil
         speedSource = "Sin lectura"
         lastSpeedAt = nil
@@ -271,11 +299,14 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
         course = nil
         lean = nil
         speedAccuracy = nil
-        turnEstimator.reset()
         lastSample = nil
-        anchor = nil
-        altitudeAnchor = nil
-        telemetry.breakContinuity()
+        if resetTracking {
+            turnEstimator.reset()
+            anchor = nil
+            lastDistanceFix = nil
+            altitudeAnchor = nil
+            telemetry.breakContinuity()
+        }
     }
 
     private func startAltitude() {
@@ -306,9 +337,10 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
             permission = manager.accuracyAuthorization == .fullAccuracy ? "GPS autorizado" : "GPS aproximado"
             if active {
                 if foreground { configureBackground(recording) }
+                configureSampling()
                 manager.startUpdatingLocation()
                 if recording && segmentStart == nil { segmentStart = Date(); sessionPaused = false }
-                if foreground && CLLocationManager.headingAvailable() { manager.startUpdatingHeading() }
+                if foreground && headingRequested && CLLocationManager.headingAvailable() { manager.startUpdatingHeading() }
             }
         case .notDetermined:
             permission = "Permiso pendiente"
@@ -326,7 +358,8 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
-        guard foreground, newHeading.headingAccuracy >= 0 else { return }
+        guard foreground, headingRequested, (0...45).contains(newHeading.headingAccuracy),
+              newHeading.magneticHeading.isFinite, MotoMath.fresh(newHeading.timestamp, limit: 5) else { return }
         headingIsTrue = newHeading.trueHeading >= 0
         heading = headingIsTrue ? newHeading.trueHeading : newHeading.magneticHeading
         lastHeading = Date()
@@ -334,50 +367,60 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard active else { return }
-        for fix in locations.sorted(by: { $0.timestamp < $1.timestamp }) { handleFix(fix) }
+        let now = Date()
+        for fix in locations.sorted(by: { $0.timestamp < $1.timestamp }) { handleFix(fix, now: now) }
+        tick()
     }
 
-    private func handleFix(_ fix: CLLocation) {
-        guard fix.horizontalAccuracy >= 0, fix.horizontalAccuracy.isFinite,
+    private func handleFix(_ fix: CLLocation, now: Date) {
+        let live = MotoMath.fresh(fix.timestamp, now: now, limit: 12)
+        let rideFix = recording && MotoMath.acceptsRideFix(fix.timestamp, now: now, segmentStart: segmentStart)
+            && (tripDate.map { fix.timestamp >= $0 } ?? false)
+        guard (live || rideFix), fix.horizontalAccuracy >= 0, fix.horizontalAccuracy.isFinite,
               CLLocationCoordinate2DIsValid(fix.coordinate),
-              MotoMath.fresh(fix.timestamp, limit: 12),
               lastProcessedFix.map({ fix.timestamp > $0 }) ?? true else { return }
         lastProcessedFix = fix.timestamp
-        lastSample = fix.timestamp
-        accuracy = fix.horizontalAccuracy
-        position = fix
         let direct = RideSpeed.direct(speed: fix.speed, speedAccuracy: fix.speedAccuracy, horizontalAccuracy: fix.horizontalAccuracy)
-        var fallback: RideSpeed?
-        if let previous = speedAnchor {
-            let dt = fix.timestamp.timeIntervalSince(previous.timestamp)
-            if dt >= 2 {
-                fallback = RideSpeed.displacement(meters: fix.distance(from: previous), seconds: dt,
-                                                  firstAccuracy: previous.horizontalAccuracy, lastAccuracy: fix.horizontalAccuracy)
-                speedAnchor = fix
-            }
-        } else { speedAnchor = fix }
-        if let reading = direct ?? fallback {
-            speed = reading.kmh
-            speedAccuracy = reading.uncertainty
-            speedSource = direct == nil ? "Por distancia" : reading.approximate ? "GPS aprox." : "GPS"
-            lastSpeedAt = fix.timestamp
-        } else if let lastSpeedAt, MotoMath.fresh(lastSpeedAt, limit: 8), speed != nil {
-            speedSource = "Última lectura"
-        } else {
-            speed = nil; speedAccuracy = nil; speedSource = "Sin velocidad"
-        }
-        course = fix.horizontalAccuracy <= 35 && (0..<360).contains(fix.course) && (0...15).contains(fix.courseAccuracy) ? fix.course : nil
+        let estimatedLean: Double?
         if fix.horizontalAccuracy <= 35 {
-            lean = turnEstimator.update(.init(time: fix.timestamp, speed: fix.speed, course: fix.course,
-                                             courseAccuracy: fix.courseAccuracy, speedAccuracy: fix.speedAccuracy))
-        } else { turnEstimator.reset(); lean = nil }
-        if !absoluteAltitudeSeen, (0...50).contains(fix.verticalAccuracy), fix.altitude.isFinite { altitude = fix.altitude; lastAltitude = Date() }
-
-        guard recording, segmentStart != nil, let tripDate, fix.timestamp >= tripDate else { return }
-        // Only direct GPS readings enter the average and maximum; cached/displacement readings are display-only.
-        telemetry.record(time: fix.timestamp, speed: direct?.kmh, lean: lean)
+            estimatedLean = turnEstimator.update(.init(time: fix.timestamp, speed: fix.speed, course: fix.course,
+                                                       courseAccuracy: fix.courseAccuracy, speedAccuracy: fix.speedAccuracy))
+        } else { turnEstimator.reset(); estimatedLean = nil }
+        if live {
+            lastSample = fix.timestamp
+            accuracy = fix.horizontalAccuracy
+            position = fix
+            var fallback: RideSpeed?
+            if let previous = speedAnchor {
+                let dt = fix.timestamp.timeIntervalSince(previous.timestamp)
+                if dt >= 2 {
+                    fallback = RideSpeed.displacement(meters: fix.distance(from: previous), seconds: dt,
+                                                      firstAccuracy: previous.horizontalAccuracy, lastAccuracy: fix.horizontalAccuracy)
+                    speedAnchor = fix
+                }
+            } else { speedAnchor = fix }
+            if let reading = direct ?? fallback, MotoMath.fresh(fix.timestamp, now: now, limit: 8) {
+                speed = reading.kmh
+                speedAccuracy = reading.uncertainty
+                speedSource = direct == nil ? "Por distancia" : reading.approximate ? "GPS aprox." : "GPS"
+                lastSpeedAt = fix.timestamp
+            } else if let lastSpeedAt, MotoMath.fresh(lastSpeedAt, now: now, limit: 8), speed != nil {
+                speedSource = "Última lectura"
+            } else { speed = nil; speedAccuracy = nil; speedSource = "Sin velocidad" }
+            course = fix.horizontalAccuracy <= 35 && (0..<360).contains(fix.course) && (0...15).contains(fix.courseAccuracy) ? fix.course : nil
+            lean = estimatedLean
+            if !absoluteAltitudeSeen, (0...50).contains(fix.verticalAccuracy), fix.altitude.isFinite {
+                altitude = fix.altitude; lastAltitude = fix.timestamp
+            }
+        }
+        guard rideFix else { return }
+        // Never present old batched data as current speed; still preserve valid historical intervals.
+        telemetry.record(time: fix.timestamp, speed: direct?.approximate == false ? direct?.kmh : nil, lean: estimatedLean)
         if let direct, !direct.approximate { maxSpeed = max(maxSpeed ?? 0, direct.kmh) }
         if fix.horizontalAccuracy <= 35 {
+            let gap = lastDistanceFix.map { fix.timestamp.timeIntervalSince($0) }
+            lastDistanceFix = fix.timestamp
+            if gap.map({ $0 > 15 }) ?? true { altitudeAnchor = nil; anchor = nil }
             if (0...15).contains(fix.verticalAccuracy), fix.altitude.isFinite {
                 if let previous = altitudeAnchor {
                     let change = fix.altitude - previous
@@ -386,20 +429,17 @@ final class GPS: NSObject, ObservableObject, CLLocationManagerDelegate {
                     }
                 } else { altitudeAnchor = fix.altitude }
             } else { altitudeAnchor = nil }
-            if let old = anchor {
-                let delta = fix.timestamp.timeIntervalSince(old.timestamp)
+            if let old = anchor, let gap {
                 let step = fix.distance(from: old)
-                let minimum = max(5, min(20, max(old.horizontalAccuracy, fix.horizontalAccuracy) * 0.5))
-                if delta > 15 || delta <= 0 || step / delta > 80 {
-                    anchor = fix
-                } else if step >= minimum && (fix.speed < 0 || fix.speed > 0.5) {
-                    distance += step
-                    anchor = fix
+                switch MotoMath.distanceDecision(observationGap: gap, anchorAge: fix.timestamp.timeIntervalSince(old.timestamp),
+                                                 step: step, previousAccuracy: old.horizontalAccuracy,
+                                                 accuracy: fix.horizontalAccuracy, speed: fix.speed) {
+                case .reset: anchor = fix
+                case .hold: break
+                case .add: distance += step; anchor = fix
                 }
             } else { anchor = fix }
-        } else { anchor = nil; altitudeAnchor = nil }
-        // Location callbacks also checkpoint in background, even if the UI timer is suspended.
-        tick()
+        } else { anchor = nil; lastDistanceFix = nil; altitudeAnchor = nil }
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {

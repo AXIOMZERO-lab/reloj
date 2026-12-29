@@ -39,7 +39,9 @@ struct ChronosShell: View {
                 selected = gps.recording ? .moto : appearance.launch
             }
             applyShortcut()
+            updateSensorDemand()
         }
+        .onChange(of: selected) { _, _ in updateSensorDemand() }
         .onOpenURL { url in
             guard let command = ShortcutCommand.fromWidgetURL(url) else { return }
             ChronosIntentMailbox.submit(command)
@@ -54,6 +56,11 @@ struct ChronosShell: View {
         .sheet(isPresented: $settings) {
             ChronosSettings(gps: gps, weather: weather).environmentObject(appearance)
         }
+    }
+
+    private func updateSensorDemand() {
+        gps.setDemand(precision: selected == .moto || selected == .explorer || selected == .atlas,
+                      heading: selected == .explorer)
     }
 
     @MainActor private func applyShortcut() {
@@ -174,7 +181,7 @@ private struct EnvironmentPage: View {
                     Text(weather.enabled ? "Sin dato meteorológico vigente" : "Meteorología desactivada").font(.caption)
                     if weather.enabled {
                         Text(weather.status).font(.caption2).foregroundStyle(appearance.muted)
-                        Button("Actualizar") { weather.update(position: gps.position) }.buttonStyle(.bordered)
+                        Button("Actualizar") { weather.update(position: gps.position, force: true) }.buttonStyle(.bordered)
                     } else {
                         Button("Configurar") { onSettings() }.buttonStyle(.bordered)
                     }

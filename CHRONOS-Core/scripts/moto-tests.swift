@@ -121,6 +121,17 @@ import Foundation
         let encodedHistory = try! JSONEncoder().encode(history)
         let decodedHistory = try! JSONDecoder().decode(RideHistory.self, from: encodedHistory)
         check(decodedHistory.trips.isEmpty && decodedHistory.totals == initialTotals, "odometer survives deletion and reload")
-        print("Telemetry, deletion, odometer, shortcut and widget routing tests passed")
+        let batchNow = Date()
+        let segment = batchNow.addingTimeInterval(-120)
+        check(MotoMath.acceptsRideFix(batchNow.addingTimeInterval(-30), now: batchNow, segmentStart: segment), "delayed batch belongs to active segment")
+        check(!MotoMath.acceptsRideFix(batchNow.addingTimeInterval(-130), now: batchNow, segmentStart: segment), "discard fixes before active segment")
+        check(!MotoMath.acceptsRideFix(batchNow.addingTimeInterval(-301), now: batchNow, segmentStart: batchNow.addingTimeInterval(-600)), "discard excessive backlog")
+        check(!MotoMath.acceptsRideFix(batchNow.addingTimeInterval(5), now: batchNow, segmentStart: segment), "discard future GPS")
+        check(!MotoMath.acceptsRideFix(batchNow, now: batchNow, segmentStart: nil), "no historical fixes without active segment")
+        check(MotoMath.distanceDecision(observationGap: 1, anchorAge: 20, step: 8, previousAccuracy: 8, accuracy: 8, speed: 1) == .add, "slow motion with continuous fixes")
+        check(MotoMath.distanceDecision(observationGap: 20, anchorAge: 20, step: 100, previousAccuracy: 8, accuracy: 8, speed: 10) == .reset, "never bridge GPS gaps")
+        check(MotoMath.distanceDecision(observationGap: 1, anchorAge: 1, step: 8, previousAccuracy: 8, accuracy: 8, speed: 0) == .reset, "stationary drift rejected")
+        check(MotoMath.distanceDecision(observationGap: 1, anchorAge: 1, step: 3, previousAccuracy: 8, accuracy: 8, speed: 1) == .hold, "hold uncertain short step")
+        print("Telemetry, deletion, odometer, GPS batch quality, shortcut and widget routing tests passed")
     }
 }
